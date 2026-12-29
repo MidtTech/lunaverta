@@ -1341,6 +1341,7 @@ async function slidesToPDF(file, progress = () => {}) {
 // ---------- More PDF tools: each has its own page (alternate merge, blank pages, flatten, grey, repair,
 // details, pictures, booklet, crop and page size, header and footer) ----------
 // A small window of choices, built from a list: radio groups, tick boxes, text fields and selects.
+// `when: [id, value]` shows a field only while that choice is made; `num` is a field for a whole number or a decimal.
 function askOptions(title, fields, okKey = 'opt.go', note = '') {
   return new Promise(resolve => {
     const d = document.createElement('dialog'); d.className = 'pw-dialog opt-dialog';
@@ -1348,11 +1349,13 @@ function askOptions(title, fields, okKey = 'opt.go', note = '') {
       if (f.type === 'radio') return `<fieldset class="opt-radio"><legend>${esc(f.label || '')}</legend>${f.options.map(([v, l, ds]) => `<label class="pw-show"><input type="radio" name="${f.id}" value="${v}"${v === f.value ? ' checked' : ''}> <span><b>${esc(l)}</b>${ds ? `<br><small class="pw-note">${esc(ds)}</small>` : ''}</span></label>`).join('')}</fieldset>`;
       if (f.type === 'check') return `<label class="pw-show"><input type="checkbox" name="${f.id}"${f.value ? ' checked' : ''}> ${esc(f.label)}</label>`;
       if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.id}">${f.options.map(([v, l]) => `<option value="${v}"${v === f.value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-      return `<label>${esc(f.label)}<input type="text" name="${f.id}" value="${esc(f.value || '')}" placeholder="${esc(f.ph || '')}" autocomplete="off"></label>`;
+      return `<label${f.when ? ` data-when="${f.when.join('=')}"` : ''}>${esc(f.label)}<input type="text"${f.num ? ' inputmode="decimal"' : ''} name="${f.id}" value="${esc(f.value || '')}" placeholder="${esc(f.ph || '')}" autocomplete="off"></label>`;
     };
     d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${note ? `<p class="pw-note">${esc(note)}</p>` : ''}${fields.map(row).join('')}
       <div class="pw-btns"><button type="button" class="btn sm" value="cancel">${esc(T('pw.cancel'))}</button><button type="submit" class="btn sm primary" value="ok">${esc(T(okKey))}</button></div></form>`;
     const form = d.querySelector('form'); let answer = null;
+    const shown = () => d.querySelectorAll('[data-when]').forEach(l => { const [id, v] = l.dataset.when.split('='); l.hidden = (form.querySelector(`input[name="${id}"]:checked`) || {}).value !== v; });
+    form.addEventListener('change', shown); shown();
     d.querySelector('[value="cancel"]').onclick = () => d.close();
     form.onsubmit = e => {
       e.preventDefault(); answer = {};
@@ -2950,7 +2953,7 @@ async function runBatch(files, target) {
   }
   if (target === 'split') {
     const a = await askOptions(T('split.title'), [{ id: 'mode', type: 'radio', value: 'each', options: [['each', T('split.each'), T('split.eachD')], ['n', T('split.n'), T('split.nD')], ['size', T('split.size'), T('split.sizeD')]] },
-      { id: 'n', label: T('split.nLabel'), value: '2' }, { id: 'mb', label: T('split.mbLabel'), value: '10' }]);
+      { id: 'n', label: T('split.nLabel'), value: '2', num: true, when: ['mode', 'n'] }, { id: 'mb', label: T('split.mbLabel'), value: '10', num: true, when: ['mode', 'size'] }]);
     if (!a) return; o.split = a;
   }
   if (target === 'nup') {
@@ -3078,7 +3081,7 @@ function renderJob(j, isNew) {
   if (!j.el) { j.el = document.createElement('div'); }
   const el = j.el;
   el.className = 'row ' + j.status; el.style.setProperty('--k', kv(j.k));
-  const name = j.out ? j.out.name : (j.label || base(j.srcName) + '.' + (OUT[j.target].tool ? 'pdf' : j.target));
+  const name = j.out ? j.out.name : j.status === 'err' ? j.srcName : (j.label || base(j.srcName) + '.' + (OUT[j.target].tool ? 'pdf' : j.target));
   const srcExt = j.srcLabel || ext(j.srcName) || T('job.files');
   const pic = j.status === 'done' && (j.url || j.preview) ? `<img class="pic${j.preview ? ' page' : ''}" src="${j.url || j.preview}" alt="">` : '';
   const sign = j.status === 'err' ? '<span class="bad" aria-hidden="true">!</span>' : j.status === 'done' ? moon(1) : moon(j.progress || .22, !j.progress);
@@ -3655,9 +3658,7 @@ document.addEventListener('click', e => {
 // ---------- QR code generator (its own page) ----------
 // The code is made right here and holds the text itself, so there is no redirect link that could track or expire.
 async function openQR() {
-  const hero = document.querySelector('.hero'); if (!hero) return;
-  await lib('qr');
-  qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s));
+  const hero = document.querySelector('.hero-text'); if (!hero) return;
   const box = document.createElement('section'); box.className = 'qr-panel';
   const f = (id, key, type = 'text', extra = '') => `<label>${esc(T(key))}<input id="${id}" type="${type}" ${extra}></label>`;
   box.innerHTML = `<h2 id="h-qr" class="sr-only">${esc(T('qr.h'))}</h2>
@@ -3678,6 +3679,8 @@ async function openQR() {
     </div><div class="qr-out"><canvas id="qrCanvas" width="512" height="512" aria-label="QR"></canvas><p class="qr-msg" id="qrMsg" aria-live="polite"></p>
       <div class="pw-btns"><button type="button" class="btn sm" id="qrSvg">${esc(T('qr.svg'))}</button><button type="button" class="btn sm primary" id="qrPng">${esc(T('qr.png'))}</button></div></div></div>`;
   hero.after(box); rememberTool();
+  await lib('qr');
+  qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s));
   const $q = id => box.querySelector('#' + id), type = () => box.querySelector('input[name="qrType"]:checked').value;
   const escW = v => String(v).replace(/([\;,:"])/g, '\\$1'), escV = v => String(v).replace(/([\;,])/g, '\\$1').replace(/\n/g, '\\n');
   const payload = () => {
@@ -3787,7 +3790,6 @@ document.addEventListener('click', e => {
   const d = document.createElement('dialog');
   d.className = 'pw-dialog coffee-dialog';
   d.innerHTML = `<form method="dialog">
-    <div class="coffee-cup" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3c0 1.2 1 1.4 1 2.6M12 3c0 1.2 1 1.4 1 2.6"/></svg></div>
     <h2>${esc(T('coffee.title'))}</h2>
     <p>${esc(T('coffee.text'))}</p>
     <a class="btn primary coffee-open" href="${MOBILEPAY_URL}" target="_blank" rel="noopener">${esc(T('coffee.open'))}</a>

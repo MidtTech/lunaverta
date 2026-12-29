@@ -1615,7 +1615,7 @@ async function insertBlank(after) {
 const STAMP_COLORS = { red: '#c62828', blue: '#1f4fb8', green: '#1b7a3c', grey: '#555b66' };
 function stampImage(text, color, withDate) {
   const c = document.createElement('canvas'), ctx = c.getContext('2d'), fs = 64;
-  const lines = [text.toUpperCase()]; if (withDate) lines.push(new Date().toLocaleDateString({ da: 'da-DK', sv: 'sv-SE', no: 'nb-NO', de: 'de-DE' }[window.LV && window.LV.lang] || 'en-GB'));
+  const lines = [text.toUpperCase()]; if (withDate) lines.push(new Date().toLocaleDateString(dateLang()));
   ctx.font = `800 ${fs}px Arial, Helvetica, sans-serif`;
   const w = Math.max(...lines.map((l, i) => { ctx.font = `${i ? 600 : 800} ${i ? fs * .45 : fs}px Arial, Helvetica, sans-serif`; return ctx.measureText(l).width; })) + 60;
   const h = fs + 44 + (withDate ? fs * .55 : 0);
@@ -1686,7 +1686,11 @@ function openStamps(startTab) {
   };
   d.addEventListener('close', () => d.remove());
   d.showModal();
-  if (startTab) { const b = d.querySelector(`[data-tab="${startTab}"]`); if (b) b.click(); }
+  if (startTab) { const b = d.querySelector(`[data-tab="${startTab}"]`); if (b) { b.click(); b.focus(); } }
+  // Whoever comes for a watermark or page numbers, or fills in how they should look, wants them on the pages
+  if (startTab === 'wm') f.won.checked = true;
+  if (startTab === 'nums') f.non.checked = true;
+  for (const [pane, box] of [['wm', f.won], ['nums', f.non]]) d.querySelector(`[data-pane="${pane}"]`).addEventListener('input', e => { if (e.target !== box) box.checked = true; });
 }
 function numText(fmt, n, total) {
   return fmt === 'page' ? T('stamp.f.page', { n }) : fmt === 'pageof' ? T('stamp.f.pageof', { n, total }) : fmt === 'slash' ? `${n} / ${total}` : String(n);
@@ -1916,18 +1920,20 @@ function openSign() {
   d.addEventListener('close', () => d.remove());
   d.showModal();
 }
+// Dates the way the page's language writes them.
+const dateLang = () => ({ da: 'da-DK', sv: 'sv-SE', no: 'nb-NO', de: 'de-DE', es: 'es-ES', fr: 'fr-FR' }[window.LV && window.LV.lang] || 'en-GB');
 // The signature with today's date written under it, in the page's language (the saved signature stays without it).
 function withDate(src) {
   return new Promise(resolve => {
     const im = new Image();
     im.onload = () => {
-      const day = new Date().toLocaleDateString({ da: 'da-DK', sv: 'sv-SE', no: 'nb-NO', de: 'de-DE' }[window.LV && window.LV.lang] || 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+      const day = new Date().toLocaleDateString(dateLang(), { day: 'numeric', month: 'long', year: 'numeric' });
       const fs = Math.max(18, Math.round(im.height * 0.24)), c = document.createElement('canvas'), x = c.getContext('2d');
-      x.font = `${fs}px "IBM Plex Sans", Helvetica, Arial, sans-serif`;
+      x.font = `${fs}px "Albert Sans", Helvetica, Arial, sans-serif`;
       const tw = Math.ceil(x.measureText(day).width);
       c.width = Math.max(im.width, tw + 8); c.height = im.height + Math.round(fs * 1.5);
       x.drawImage(im, 0, 0);
-      x.font = `${fs}px "IBM Plex Sans", Helvetica, Arial, sans-serif`; x.fillStyle = '#0b1a5c'; x.textBaseline = 'alphabetic';
+      x.font = `${fs}px "Albert Sans", Helvetica, Arial, sans-serif`; x.fillStyle = '#0b1a5c'; x.textBaseline = 'alphabetic';
       x.fillText(day, 4, im.height + Math.round(fs * 1.1));
       resolve(c.toDataURL('image/png'));
     };

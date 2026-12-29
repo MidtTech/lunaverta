@@ -429,7 +429,7 @@ window.LV_STR.es = {
   'faq.q5': '¿Cuánto cuesta?',
   'faq.a5': 'Nada. No hay cuentas, anuncios, cookies ni rastreadores.',
   'faq.q10': '¿Seguirá siendo gratis LunaVerta?',
-  'faq.a10': 'Sí, ese es el plan. Mantener LunaVerta cuesta muy poco, así que hoy no hay motivo para cobrar. Si te resulta útil y quieres apoyar el trabajo, puedes <button type="button" class="linkish" data-coffee>invitarnos a un café</button>. A medida que la plataforma crezca, algunas funciones podrían ofrecerse más adelante en una suscripción opcional, pero ahora mismo no hay planes de ello.',
+  'faq.a10': 'Sí, ese es el plan. Mantener LunaVerta cuesta muy poco, así que hoy no hay motivo para cobrar. Si te resulta útil y quieres apoyar el trabajo, puedes <button type="button" class="linkish" data-coffee>invitarnos a un café</button>. Pronto habrá una versión Premium opcional.',
   'faq.q9': '¿Por qué es gratis?',
   'faq.a9': 'Como todo funciona en tu propio dispositivo, LunaVerta casi no tiene costes: no hay servidores que reciban, guarden o procesen archivos. Por eso puede ser gratis sin anuncios, sin cuentas y sin vender datos. LunaVerta lo hace Midt-Tech en Aarhus como herramienta útil y muestra de lo que construimos. Si te ahorra tiempo, puedes <button type="button" class="linkish" data-coffee>invitarnos a un café</button> (MobilePay, de momento solo en Dinamarca).',
   'faq.q6': '¿Puede quitar la ubicación de mis fotos?',

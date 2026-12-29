@@ -10,8 +10,8 @@
     "window-controls-overlay",
     "standalone"
   ],
-  "background_color": "#e9ecf1",
-  "theme_color": "#2f45c9",
+  "background_color": "#1c2263",
+  "theme_color": "#1c2263",
   "lang": "en",
   "categories": [
     "utilities",

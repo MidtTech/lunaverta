@@ -424,7 +424,7 @@ window.LV_STR.no = {
   'faq.q5': 'Hva koster det?',
   'faq.a5': 'Ingenting. Det finnes ingen kontoer, ingen reklame, ingen informasjonskapsler og ingen sporing.',
   'faq.q10': 'Kommer LunaVerta til å forbli gratis?',
-  'faq.a10': 'Ja, det er planen. LunaVerta koster svært lite å drive, så det er ingen grunn til å ta betalt i dag. Hvis du synes det er nyttig og vil støtte arbeidet, er du velkommen til å <button type="button" class="linkish" data-coffee>spandere en kaffe</button>. Etter hvert som plattformen vokser, kan noen funksjoner senere bli tilbudt som en del av et frivillig abonnement, men det finnes ingen slike planer nå.',
+  'faq.a10': 'Ja, det er planen. LunaVerta koster svært lite å drive, så det er ingen grunn til å ta betalt i dag. Hvis du synes det er nyttig og vil støtte arbeidet, er du velkommen til å <button type="button" class="linkish" data-coffee>spandere en kaffe</button>. Snart kommer en Premium-versjon, og den er valgfri.',
   'faq.q9': 'Hvorfor er det gratis?',
   'faq.a9': 'Fordi alt kjører på din egen enhet, har LunaVerta nesten ingen driftskostnader: det finnes ingen servere som tar imot, lagrer eller behandler filer. Derfor kan det være gratis uten reklame, uten kontoer og uten å selge data. LunaVerta lages av Midt-Tech i Aarhus som et nyttig verktøy og et eksempel på hva vi bygger. Hvis det sparer deg tid, er du velkommen til å <button type="button" class="linkish" data-coffee>spandere en kaffe</button> (MobilePay, foreløpig bare i Danmark).',
   'faq.q6': 'Kan det fjerne posisjonen fra bildene mine?',

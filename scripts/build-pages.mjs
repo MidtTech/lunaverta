@@ -3,7 +3,7 @@
 // the front page, one page per tool, sitemap.xml and llms.txt. Search engines
 // and AI crawlers read the text without running JavaScript.
 // Run with: node scripts/build-pages.mjs  (npm run build does it too)
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import vm from 'node:vm';
@@ -235,7 +235,7 @@ function render(lang, page) {
     LANG_MENU: langMenu(lang, page), LANG_STRINGS: extra(lang) ? `\n<script src="/assets/strings-${lang}.js"></script>` : '',
     JSONLD: jsonLd(lang, page, faq.items).replace(/</g, '\\u003c'),
     HERO: hero, HERO_CLASS: page.tool ? 'hero-tool' : 'hero-home', HERO_SIDE: page.tool ? howtoSection(lang, page.tool) : `      ${demoSection(lang, path)}`, WORK_H: esc(page.tool ? page.tool[lang].name : t(lang, 'work.h')),
-    TOOL: page.tool ? page.tool.id : '', PRESET: preset, MODE: (page.tool && page.tool.mode) || '', DOCK_HINT: dock + links,
+    TOOL: page.tool ? page.tool.id : '', PRESET: preset, MODE: (page.tool && page.tool.mode) || '', DOCK_HINT: preset === 'qr' ? links : dock + links, // the QR page has a form there instead (openQR in app.js)
     // the coffee link (MobilePay) on every page; the English text says it only works in Denmark
     COFFEE: `<button type="button" class="linkish" data-coffee data-i18n="coffee.btn">${esc(t(lang, 'coffee.btn'))}</button>`,
     // the front page shows the tools first; a tool page answers the questions about that tool first
@@ -325,7 +325,7 @@ for (const lang of GLANGS) {
     <p><a class="btn sun" href="${path(lang)}">${esc(B.try)}</a></p>
     </div>
     <div class="prose-body">
-    <figure class="promo-video"><video controls muted playsinline preload="none" width="720" height="720" aria-label="${esc(B.h1)}" poster="/videos/promo-owners-${lang === 'da' ? 'da' : 'en'}.jpg${vv(`promo-owners-${lang === 'da' ? 'da' : 'en'}.jpg`)}"><source src="/videos/promo-owners-${lang === 'da' ? 'da' : 'en'}.mp4${vv(`promo-owners-${lang === 'da' ? 'da' : 'en'}.mp4`)}" type="video/mp4"></video></figure>
+    <div class="bz-top">
     <section class="bz-calc" aria-labelledby="bz-calc-h" data-lang="${lang === 'en' ? 'en-GB' : lang === 'no' ? 'nb-NO' : lang}" data-cur="${esc(B.calc.cur)}">
       <h2 id="bz-calc-h">${esc(B.calc.h)}</h2>
       <div class="bz-row"><label>${esc(B.calc.employees)}<input id="bzN" type="number" inputmode="numeric" min="1" max="100000" value="10"></label>
@@ -333,6 +333,8 @@ for (const lang of GLANGS) {
       <p class="bz-out"><output id="bzOut" for="bzN bzP">${(10 * B.calc.price0 * 12).toLocaleString(lang === 'en' ? 'en-GB' : lang === 'no' ? 'nb-NO' : lang)} ${esc(B.calc.cur)}</output> <span>${esc(B.calc.year)}</span> → <b>LunaVerta: 0 ${esc(B.calc.cur)}</b></p>
       <p class="muted bz-note">${esc(B.calc.note)}</p>
     </section>
+    <figure class="promo-video"><video controls muted playsinline preload="none" width="720" height="720" aria-label="${esc(B.h1)}" poster="/videos/promo-owners-${lang === 'da' ? 'da' : 'en'}.jpg${vv(`promo-owners-${lang === 'da' ? 'da' : 'en'}.jpg`)}"><source src="/videos/promo-owners-${lang === 'da' ? 'da' : 'en'}.mp4${vv(`promo-owners-${lang === 'da' ? 'da' : 'en'}.mp4`)}" type="video/mp4"></video></figure>
+    </div>
     <div class="bz-two">
       <section><h2>${esc(B.covers.h)}</h2>${ul(B.covers.items)}</section>
       <section><h2>${esc(B.not.h)}</h2>${ul(B.not.items)}<p class="muted">${esc(B.not.note)}</p></section>
@@ -438,6 +440,9 @@ const filled = x => x.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in staticVals ? sta
 for (const f of ['privacy.html', 'licenses.html', 'no-upload.html', '404.html']) writeFileSync('docs/' + f, bust(readFileSync('src/static/' + f, 'utf8').replace('{{HEADER}}', () => staticTop).replace('{{FOOTER}}', () => staticFoot)));
 writeFileSync('docs/sw.js', readFileSync('src/static/sw.js', 'utf8').replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`)
   .replace(/'assets\/([\w-]+)(?:\.min)?\.(js|css)'/g, (m, n, x) => `'assets/${minName(n + '.' + x)}'`));
+// One missing file in the list and the app can't be installed or used offline, so the build stops here instead.
+for (const u of readFileSync('docs/sw.js', 'utf8').match(/const SHELL = \[([\s\S]*?)\];/)[1].match(/'[^']*'/g).map(x => x.slice(1, -1)))
+  if (!existsSync('docs/' + (u === './' ? 'index.html' : u.endsWith('/') ? u + 'index.html' : u))) throw new Error('src/static/sw.js lists a file that does not exist: ' + u);
 // ---------- llms-full.txt: every tool and guide in full (English), for AI assistants that want the details ----------
 const plain = x => String(x).replace(/<[^>]+>/g, '').replace(/\{(?:t:[a-z-]+|tool|merge|compress)\}/g, '').replace(/\s+/g, ' ').trim();
 writeFileSync('docs/llms-full.txt', `# LunaVerta: full reference

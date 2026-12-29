@@ -365,7 +365,7 @@ await test('the PDF editor is fetched only when needed, and still opens from the
   const p = await page('/'); const got = []; p.on('request', r => { if (/assets\/(editor|pdf-text)(\.min)?\.js/.test(r.url())) got.push(r.url()); });
   await p.waitForTimeout(1500); assert(!got.length, 'editor loaded on the home page: ' + got.join(', '));
   const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); d.addPage([595, 842]).drawText('Hello', { x: 60, y: 780, size: 20, font: f });
-  await p.setInputFiles('#fileInput', file('hello.pdf', Buffer.from(await d.save()))); await p.waitForSelector('#ring.open'); await p.click('.slice[data-t="edit"]');
+  await p.setInputFiles('#fileInput', file('hello.pdf', Buffer.from(await d.save()))); await p.click('#targetRow .tgt:has-text("Edit")');
   await p.waitForSelector('.ed-card', { timeout: 20000 }); assert(got.length === 2, 'editor files fetched: ' + got.length);
   await done(p);
 });
@@ -704,7 +704,7 @@ await test('a finished PDF shows a page preview and can go straight on to the ne
   await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
   await p.click('.tgt.preset');
   const row = p.locator('.row.done').first(); await row.waitFor({ timeout: 60000 });
-  await p.waitForSelector('.row.done .thumb img.page', { timeout: 20000 });
+  await p.waitForSelector('.row.done img.pic.page', { timeout: 20000 });
   assert(/4/.test(await row.locator('.meta').innerText()), 'no page count: ' + await row.locator('.meta').innerText());
   await row.locator('[data-next="shrink"]').click();
   await p.waitForFunction(() => document.querySelectorAll('.row.done').length >= 2, null, { timeout: 60000 });
@@ -769,12 +769,9 @@ await test('results say how much smaller they got, and a locked PDF offers Unloc
   p.errors = []; await done(p);
 });
 
-await test('the search at the top finds a tool, and "Clear everything" empties the page', async () => {
+await test('Enter in the tool search opens the tool, and "Clear everything" empties the page', async () => {
   let p = await page('/da/');
-  await p.fill('#topFind', 'underskrift');
-  await p.waitForSelector('#topHits a');
-  assert(/Underskriv PDF/.test(await p.innerText('#topHits')), 'top search: ' + await p.innerText('#topHits'));
-  await p.press('#topFind', 'Enter'); await p.waitForURL(/underskriv/);
+  await p.fill('#toolFind', 'underskrift'); await p.press('#toolFind', 'Enter'); await p.waitForURL(/underskriv/);
   await done(p);
   p = await page('/compress-pdf/');
   await p.setInputFiles('#fileInput', file('a.pdf', OLD)); await p.waitForSelector('.row.done');
@@ -1102,6 +1099,112 @@ await test('"Open with LunaVerta" in a Danish browser keeps the PDF (no jump to 
   await done(p);
   p = await launch(false);
   await p.waitForURL(/\/da\/$/, { timeout: 5000 });
+  await done(p);
+});
+
+// ---------- the front page and the working screen ----------
+await test('Premium says it is coming soon, and nothing more, in every language', async () => {
+  const SOON = { '/': 'Coming soon', '/da/': 'Kommer snart', '/sv/': 'Kommer snart', '/no/': 'Kommer snart', '/de/': 'Kommt bald', '/es/': null, '/fr/': null };
+  for (const [path, text] of Object.entries(SOON)) {
+    const p = await page(path);
+    assert(!(await p.isVisible('.soon p')), 'note shown before the click on ' + path);
+    await p.click('.soon summary');
+    const said = (await p.innerText('.soon p')).trim();
+    assert(said && said.length < 25 && (!text || said === text), `${path} says "${said}"`);
+    assert(!(await p.$('.soon a, .soon button')) && new URL(p.url()).pathname === path, 'Premium leads somewhere on ' + path);
+    await p.keyboard.press('Escape'); assert(!(await p.isVisible('.soon p')), 'Escape does not close the note');
+    await done(p);
+  }
+});
+
+await test('the quote on the front page shows what each choice does', async () => {
+  const p = await page('/da/');
+  const total = () => p.innerText('.q-total dd');
+  assert(/10\.123,65/.test(await total()), 'with 8 %: ' + await total());
+  await p.click('.demo-acts label:has(input[value="price"])');
+  assert(!/\d/.test(await p.evaluate(() => [...document.querySelectorAll('.q .am i')].filter(e => getComputedStyle(e).visibility !== 'hidden').map(e => e.textContent).join(''))), 'prices still shown');
+  await p.click('.demo-acts label:has(input[value="xls"])');
+  assert(await p.isVisible('.q-xls') && !(await p.isVisible('.q')), 'no sheet');
+  await done(p);
+});
+
+await test('the working screen: files open it, the side menu changes the tool in place, and clearing the list brings the page back', async () => {
+  const p = await page('/da/');
+  await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
+  await p.waitForSelector('html.working #work');
+  assert(!(await p.isVisible('.hero')) && await p.isVisible('#options') && await p.isVisible('#toolFind'), 'page and working screen are mixed up');
+  await p.fill('#toolFind', 'saml pdf'); await p.press('#toolFind', 'Enter');
+  await p.waitForSelector('#targetMain .tgt.preset');
+  assert(/Saml/.test(await p.innerText('#targetMain')) && new URL(p.url()).pathname === '/da/', 'the tool was not changed in place: ' + await p.innerText('#targetMain'));
+  await p.click('#targetMain .tgt'); await p.waitForSelector('.row.done', { timeout: 60000 });
+  await p.waitForFunction(() => /4 sider/.test(document.querySelector('.row.done .meta').innerText), null, { timeout: 20000 });
+  await p.click('#clearOut');
+  assert(await p.isVisible('.hero') && !(await p.isVisible('#work')), 'the page did not come back');
+  await done(p);
+});
+
+await test('only the settings that matter are shown, and a picture can be made again with new ones', async () => {
+  const p = await page('/png-to-jpg/');
+  const png = await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 900; c.height = 600; const x = c.getContext('2d'); for (let i = 0; i < 900; i += 6) { x.fillStyle = `hsl(${i} 70% ${30 + i % 40}%)`; x.fillRect(i, 0, 6, 600); } return c.toDataURL('image/png').split(',')[1]; });
+  await p.setInputFiles('#fileInput', { name: 'big.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await p.waitForSelector('.row.done');
+  const shown = await p.evaluate(() => [...document.querySelectorAll('#options [data-opt]')].filter(o => o.offsetParent).map(o => o.dataset.opt));
+  assert(shown.join() === 'quality,size', 'settings shown: ' + shown);
+  await p.selectOption('#optSize', '512'); await p.click('#optAgain');
+  await p.waitForFunction(() => document.querySelectorAll('.row.done').length === 1);
+  const again = await saveFirst(p), w = await p.evaluate(async b => (await createImageBitmap(new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))]))).width, again.buf.toString('base64'));
+  assert(w === 512, 'width after new settings: ' + w);
+  await done(p);
+});
+
+await test('a file dropped on the front page opens the ring where it was dropped', async () => {
+  const p = await page('/');
+  await p.evaluate(b64 => {
+    const f = new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'a.pdf', { type: 'application/pdf' }), dt = new DataTransfer(); dt.items.add(f);
+    for (const t of ['dragenter', 'dragover', 'drop']) document.querySelector('.hero').dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: 600, clientY: 420 }));
+  }, OLD.toString('base64'));
+  await p.waitForSelector('#ring.open'); await p.click('.slice[data-t="png"]');
+  await p.waitForSelector('.row.done'); await done(p);
+});
+
+await test('watermark and page numbers: what you came for is ticked, and is in the saved PDF', async () => {
+  const p = await page('/da/tilfoej-sidetal-til-pdf/');
+  await p.setInputFiles('#fileInput', file('a.pdf', OLD));
+  await p.waitForSelector('.sig-dialog[open]'); assert(await p.isChecked('input[name="non"]'), 'page numbers are not ticked');
+  await p.selectOption('select[name="nfmt"]', 'slash'); await p.click('#stOk'); await p.click('#edSave');
+  const out = await saveFirst(p);
+  const text = await p.evaluate(async b => { await window.LVApp.lib('pdfjs'); const d = await window.LVApp.pdfjsDoc(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'x.pdf')); return (await (await d.getPage(2)).getTextContent()).items.map(i => i.str).join(' '); }, out.buf.toString('base64'));
+  assert(/2 \/ 2/.test(text), 'page 2 says: ' + text);
+  await done(p);
+});
+
+await test('after one visit LunaVerta works with the server switched off', async () => {
+  const s2 = createServer(async (req, res) => { // a server of its own, so it can be closed
+    let q = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (q.endsWith('/')) q += 'index.html';
+    try { const b = await readFile(join(ROOT, q)); res.writeHead(200, { 'content-type': TYPES[extname(q)] || 'application/octet-stream' }); res.end(b); } catch { res.writeHead(404); res.end(); }
+  });
+  await new Promise(r => s2.listen(0, '127.0.0.1', r));
+  const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 }, locale: 'da-DK' });
+  await ctx.addInitScript(() => { try { localStorage.setItem('lunaverta-ask-where', '0'); localStorage.setItem('lunaverta-welcome', '1'); localStorage.setItem('lunaverta-prep-seen', '1'); localStorage.setItem('lunaverta-tour', '1'); } catch (e) {} });
+  const p = await ctx.newPage(); p.errors = []; p.on('pageerror', e => p.errors.push(e.message));
+  await p.goto(`http://127.0.0.1:${s2.address().port}/da/`);
+  await p.evaluate(async () => { const r = await navigator.serviceWorker.ready; if (r.active.state !== 'activated') await new Promise(ok => r.active.addEventListener('statechange', () => r.active.state === 'activated' && ok())); });
+  await p.reload(); await p.evaluate(() => document.fonts.ready);
+  s2.closeAllConnections(); await new Promise(r => s2.close(r));
+  await p.reload();
+  assert(/uploade/.test(await p.innerText('h1')), 'the page did not open offline');
+  assert(await p.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px "Albert Sans"') && getComputedStyle(document.querySelector('.hero')).backgroundColor === 'rgb(28, 34, 99)'; }), 'no font or styles offline');
+  const png = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 40; c.getContext('2d').fillRect(0, 0, 20, 20); return c.toDataURL('image/png').split(',')[1]; });
+  await p.setInputFiles('#fileInput', { name: 'x.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await p.click('#targetRow .tgt:has-text("JPG")'); await p.waitForSelector('.row.done');
+  const errs = p.errors; await ctx.close(); assert(!errs.length, 'page errors: ' + errs.join(' | '));
+});
+
+await test('the menu on a phone opens and closes, and holds the languages', async () => {
+  const p = await page('/da/', { viewport: { width: 390, height: 844 } });
+  assert(!(await p.isVisible('#topNav')), 'menu open from the start');
+  await p.click('.menu-btn'); assert(await p.isVisible('#topNav a >> nth=0'), 'menu did not open');
+  await p.click('.lang-menu summary'); await p.click('.lang-menu a[lang="sv"]'); await p.waitForURL(/\/sv\//);
   await done(p);
 });
 

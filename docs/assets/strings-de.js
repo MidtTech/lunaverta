@@ -424,7 +424,7 @@ window.LV_STR.de = {
   'faq.q5': 'Was kostet es?',
   'faq.a5': 'Nichts. Es gibt keine Konten, keine Werbung, keine Cookies und keine Tracker.',
   'faq.q10': 'Bleibt LunaVerta kostenlos?',
-  'faq.a10': 'Ja, das ist der Plan. Der Betrieb von LunaVerta kostet sehr wenig, daher gibt es heute keinen Grund, Geld dafür zu verlangen. Wenn du es nützlich findest und die Arbeit unterstützen möchtest, kannst du uns gern <button type="button" class="linkish" data-coffee>einen Kaffee spendieren</button>. Wenn die Plattform wächst, könnten manche Funktionen später als Teil eines freiwilligen Abos angeboten werden, aber dafür gibt es derzeit keine Pläne.',
+  'faq.a10': 'Ja, das ist der Plan. Der Betrieb von LunaVerta kostet sehr wenig, daher gibt es heute keinen Grund, Geld dafür zu verlangen. Wenn du es nützlich findest und die Arbeit unterstützen möchtest, kannst du uns gern <button type="button" class="linkish" data-coffee>einen Kaffee spendieren</button>. Eine Premium-Version kommt bald, und sie ist freiwillig.',
   'faq.q9': 'Warum ist es kostenlos?',
   'faq.a9': 'Weil alles auf deinem eigenen Gerät läuft, hat LunaVerta fast keine laufenden Kosten: Es gibt keine Server, die Dateien empfangen, speichern oder verarbeiten. Deshalb kann es ohne Werbung, ohne Konten und ohne Datenverkauf kostenlos sein. LunaVerta wird von Midt-Tech in Aarhus als nützliches Werkzeug und als Beispiel dafür gebaut, was wir entwickeln. Wenn es dir Zeit spart, kannst du uns gern <button type="button" class="linkish" data-coffee>einen Kaffee spendieren</button> (MobilePay, vorerst nur in Dänemark).',
   'faq.q6': 'Kann es den Standort aus meinen Fotos entfernen?',
