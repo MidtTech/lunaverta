@@ -29,7 +29,9 @@ self.addEventListener('fetch', e => {
       const c = await caches.open('lunaverta-share');
       for (const k of await c.keys()) await c.delete(k);
       await Promise.all(files.map((f, i) => c.put(`/shared/${i}`, new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name) } }))));
-      return Response.redirect('/?shared=' + files.length, 303);
+      // to the front page in the phone's language (the page itself must not jump to another address, or the files are lost)
+      const want = (req.headers.get('accept-language') || '').toLowerCase().split(',')[0].trim().slice(0, 2), lang = { da: 'da', sv: 'sv', nb: 'no', nn: 'no', no: 'no', de: 'de', es: 'es', fr: 'fr' }[want];
+      return Response.redirect((lang ? '/' + lang + '/' : '/') + '?shared=' + files.length, 303);
     })());
     return;
   }
