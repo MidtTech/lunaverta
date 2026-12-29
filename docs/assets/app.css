@@ -1418,6 +1418,7 @@ html.dragging-files::after { inset: 0; border: 10px solid var(--sun); border-rad
 .prep-card { border: 0; }
 .prep-bar span { background: var(--moon); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } .prep-bar span { width: 100%; } }
+#edBody:focus-visible { outline-offset: -3px; }
 
 /* ---------- PDF to Excel: columns and rows (pdf-excel.js) ---------- */
 .xl { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); }

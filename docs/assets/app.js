@@ -3138,9 +3138,10 @@ function renderJob(j, isNew) {
   const pic = j.status === 'done' && (j.url || j.preview) ? `<img class="pic${j.preview ? ' page' : ''}" src="${j.url || j.preview}" alt="">` : '';
   const sign = j.status === 'err' ? '<span class="bad" aria-hidden="true">!</span>' : j.status === 'done' ? moon(1) : moon(j.progress || .22, !j.progress);
   // Tools that make files smaller say how much: 8.4 MB → 2.1 MB · 75 % smaller
-  const pct = j.status === 'done' && j.src && SHRINKS.has(j.target) && !/\.zip$/i.test(j.out.name) ? Math.round(100 * (1 - j.out.blob.size / j.src.size)) : 0;
+  const pct = j.status === 'done' && j.src && SHRINKS.has(j.target) && !/\.zip$/i.test(j.out.name) ? Math.min(99, Math.round(100 * (1 - j.out.blob.size / j.src.size))) : 0; // never "100 % smaller": something is left
   const state = j.status === 'working' ? stateText(j) : pct >= 1 ? T('job.smaller', { a: fmtSize(j.src.size), b: fmtSize(j.out.blob.size), p: pct }) : '';
-  const note = [j.made ? T('xl.made', j.made) : '', j.noteKey ? T(j.noteKey, j.noteVars) : '', j.pages ? T('job.pages', { n: j.pages }) : ''].filter(Boolean).join(' · ');
+  // "75 % smaller" is already said with the sizes, so it is not said twice
+  const note = [j.made ? T('xl.made', j.made) : '', j.noteKey && !(pct >= 1 && /\.saved$/.test(j.noteKey)) ? T(j.noteKey, j.noteVars) : '', j.pages ? T('job.pages', { n: j.pages }) : ''].filter(Boolean).join(' · ');
   const next = j.status === 'done' ? nextSteps(j) : [];
   const what = j.what || `${srcExt.toUpperCase()} → ${OUT[j.target].tool ? T('tgt.' + j.target) : j.target.toUpperCase()}`, btn = (cls, text, main) => `<button class="btn sm ${cls}${main ? ' primary' : ''}" type="button">${esc(text)}</button>`;
   const cont = T('next.h').replace(/[\s\u00a0]*:$/, '');

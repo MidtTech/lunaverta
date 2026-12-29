@@ -53,7 +53,7 @@ function build() {
       <button class="btn sm" type="button" id="edKeep"></button>
       <button class="btn sm danger" type="button" id="edDiscard"></button>
     </div>
-    <div class="ed-body" id="edBody"></div>
+    <div class="ed-body" id="edBody" tabindex="0" role="group" aria-labelledby="edTitle"></div>
     <input type="file" id="edAddInput" accept=".pdf,application/pdf" multiple hidden>`;
   document.body.appendChild(el);
   document.documentElement.classList.add('ed-open');
@@ -323,7 +323,7 @@ async function buildPages(startId) {
     const vp = page.getViewport({ scale, rotation: rot });
     const wrap = document.createElement('div');
     wrap.className = 'ed-stage-wrap'; wrap.dataset.id = pg.id;
-    wrap.innerHTML = `<div class="ed-stage" aria-label="${esc(T('ed.page', { n: live.indexOf(pg) + 1 }))}"><canvas></canvas><div class="ed-layer"></div></div>`;
+    wrap.innerHTML = `<div class="ed-stage" role="group" aria-label="${esc(T('ed.page', { n: live.indexOf(pg) + 1 }))}"><canvas></canvas><div class="ed-layer"></div></div>`;
     const stage = wrap.firstChild;
     stage.style.width = vp.width + 'px'; stage.style.height = vp.height + 'px';
     const cv = stage.querySelector('canvas'); cv.width = cv.height = 0; cv.style.width = vp.width + 'px'; cv.style.height = vp.height + 'px';

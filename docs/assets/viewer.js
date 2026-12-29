@@ -73,6 +73,9 @@ async function load(t) {
   }
   if (!tabs.includes(t)) { t.pdf.loadingTask.destroy(); return; }
   try { const f = await t.pdf.getFieldObjects(); t.forms = !!(f && Object.keys(f).length); } catch (e) { t.forms = false; }
+  // Some forms don't list their fields in one place (PDFs made by other programs than Acrobat): then look for fields on the first pages.
+  if (!t.forms) try { for (let i = 1; i <= Math.min(t.pdf.numPages, 5) && !t.forms; i++) t.forms = (await (await t.pdf.getPage(i)).getAnnotations()).some(a => a.subtype === 'Widget' && a.fieldType !== 'Sig'); } catch (e) {}
+  if (!tabs.includes(t)) return;
   if (t === V) head();
   await layout(t);
   if (t === V) t.body.focus();
