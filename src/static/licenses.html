@@ -8,27 +8,18 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1c2263">
 <meta name="color-scheme" content="light dark">
+<link rel="preload" href="fonts/albert-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/app.min.css?v=9bf16f21ab">
 </head>
 <body>
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
 <div class="wrap">
-  <header>
-    <a class="brand" href="/" aria-label="LunaVerta">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="lm"><rect width="64" height="64" fill="#fff"/><circle cx="37" cy="27.5" r="9.5" fill="#000"/></mask></defs><circle cx="32" cy="32" r="24" fill="none" stroke="var(--accent)" stroke-width="7" stroke-dasharray="14 4.8" transform="rotate(-80 32 32)"/><circle cx="32" cy="32" r="12" fill="var(--moon)" mask="url(#lm)"/></svg>
-      <span class="brand-name">LunaVerta</span>
-    </a>
-    <a class="maker-head" href="https://midttech.com/" target="_blank" rel="noopener"><span data-i18n="maker.head">by Midt-Tech</span></a>
-    <div class="head-actions">
-      <a class="btn sm" href="/" data-i18n="nav.converter">Converter</a>
-      <div class="lang-switch" role="group" data-i18n-attr="aria-label:lang.label" aria-label="Language">
-        <button type="button" data-set-lang="en" aria-pressed="true" lang="en">EN</button><button type="button" data-set-lang="da" aria-pressed="false" lang="da">DA</button><button type="button" data-set-lang="sv" aria-pressed="false" lang="sv">SV</button><button type="button" data-set-lang="no" aria-pressed="false" lang="no">NO</button><button type="button" data-set-lang="de" aria-pressed="false" lang="de">DE</button><button type="button" data-set-lang="es" aria-pressed="false" lang="es">ES</button><button type="button" data-set-lang="fr" aria-pressed="false" lang="fr">FR</button>
-      </div>
-    </div>
-  </header>
+{{HEADER}}
   <main class="prose" id="main" tabindex="-1">
-    <h1 data-i18n="nav.licenses">Open-source licenses</h1>
+    <div class="prose-head"><h1 data-i18n="nav.licenses">Open-source licenses</h1></div>
+    <div class="prose-body">
     <p data-lang="en">LunaVerta itself is open source under the GNU Affero General Public License v3.0 (AGPL-3.0). The full source code is at <a href="https://github.com/MidtTech/lunaverta" rel="noopener">github.com/MidtTech/lunaverta</a>, so anyone can check that files are never uploaded.</p>
     <p data-lang="da" hidden>Selve LunaVerta er open source under GNU Affero General Public License v3.0 (AGPL-3.0). Hele kildekoden ligger på <a href="https://github.com/MidtTech/lunaverta" rel="noopener">github.com/MidtTech/lunaverta</a>, så alle kan tjekke, at filer aldrig bliver uploadet.</p>
     <p data-lang="sv" hidden>LunaVerta självt är öppen källkod under GNU Affero General Public License v3.0 (AGPL-3.0). Hela källkoden finns på <a href="https://github.com/MidtTech/lunaverta" rel="noopener">github.com/MidtTech/lunaverta</a>, så vem som helst kan kontrollera att filer aldrig laddas upp.</p>
@@ -61,7 +52,7 @@
       <li><b>mp4-muxer</b> 5.2.2, Vanilagy. MIT License.</li>
       <li><b>QR Code Generator</b> (qrcode-generator) 1.4.4, Kazuhiko Arase. MIT License. "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.</li>
       <li><b>libheif-js</b> 1.23.7, built from libheif and libde265. GNU LGPL 3.0. Served as separate, unmodified files you may replace.</li>
-      <li><b>Bricolage Grotesque</b>, <b>IBM Plex Sans</b> and <b>IBM Plex Mono</b> typefaces. SIL Open Font License 1.1.</li>
+      <li><b>Albert Sans</b> 6.0.0, the Albert Sans Project Authors. SIL Open Font License 1.1.</li>
     </ul>
     <p data-lang="en">The full license texts ship with each library's source package and are listed in the project's THIRD_PARTY_NOTICES file.</p>
     <p data-lang="da" hidden>De fulde licenstekster følger med hvert biblioteks kildepakke og står i projektets THIRD_PARTY_NOTICES-fil.</p>
@@ -70,13 +61,9 @@
     <p data-lang="de" hidden>Die vollständigen Lizenztexte liegen dem Quellpaket jeder Bibliothek bei und stehen in der Datei THIRD_PARTY_NOTICES des Projekts.</p>
     <p data-lang="es" hidden>Los textos completos de las licencias acompañan al paquete de código fuente de cada biblioteca y figuran en el archivo THIRD_PARTY_NOTICES del proyecto.</p>
     <p data-lang="fr" hidden>Les textes complets des licences accompagnent le paquet source de chaque bibliothèque et figurent dans le fichier THIRD_PARTY_NOTICES du projet.</p>
+    </div>
   </main>
-  <footer>
-    <a class="maker" href="https://midttech.com/" target="_blank" rel="noopener"><span class="maker-by" data-i18n="maker.by">A product by</span> <b>Midt-Tech</b> <span class="maker-where" data-i18n="maker.where">Aarhus, Denmark</span> <span class="maker-go" aria-hidden="true">↗</span></a>
-    <span class="foot-promise" data-i18n="foot.promise">No cookies · no account · no ads</span>
-    <span>LunaVerta · <span data-i18n="foot.tag">Free, private file conversion</span> · CVR 34256276</span>
-    <nav aria-label="Site"><a href="/" data-i18n="nav.converter">Converter</a><a href="mailto:lee@midttech.com?subject=LunaVerta" data-report data-i18n="report.link">Report a problem</a><a href="mailto:lee@midttech.com?subject=LunaVerta%20feedback" data-i18n="feedback.link">How do you use LunaVerta?</a><a href="/guide/" data-i18n="nav.guides">Guides</a><a href="/business/" data-i18n="nav.business">For business</a><a href="/no-upload.html" data-i18n="nav.noUpload">Why nothing is uploaded</a><a href="/privacy.html" data-i18n="nav.privacy">Privacy</a><a href="/licenses.html" data-i18n="nav.licenses">Open-source licenses</a><a href="https://github.com/MidtTech/lunaverta" rel="noopener" data-i18n="nav.source">Source code</a></nav>
-  </footer>
+{{FOOTER}}
 </div>
 <script src="assets/strings.min.js?v=9bf16f21ab"></script>
 <script src="assets/strings-sv.min.js?v=9bf16f21ab"></script>

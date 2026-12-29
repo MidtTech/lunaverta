@@ -702,7 +702,7 @@ await test('the tool search finds tools by other words, and "Show all" opens lon
 await test('a finished PDF shows a page preview and can go straight on to the next tool', async () => {
   const p = await page('/merge-pdf/');
   await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
-  await p.click('#targetRow .tgt.preset');
+  await p.click('.tgt.preset');
   const row = p.locator('.row.done').first(); await row.waitFor({ timeout: 60000 });
   await p.waitForSelector('.row.done .thumb img.page', { timeout: 20000 });
   assert(/4/.test(await row.locator('.meta').innerText()), 'no page count: ' + await row.locator('.meta').innerText());

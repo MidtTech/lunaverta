@@ -69,7 +69,11 @@ function apply(root = document) {
   root.querySelectorAll('[data-lang]').forEach(el => { el.hidden = el.dataset.lang !== lang; });
   // pages without a fixed language (privacy, licences): links to the front page go to this language's front page
   if (!pageLang) root.querySelectorAll('a[href="/"], a[data-home]').forEach(a => { a.dataset.home = '1'; a.setAttribute('href', lang === 'en' ? '/' : `/${lang}/`); });
-  root.querySelectorAll('button[data-set-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.setLang === lang)));
+  root.querySelectorAll('[data-hrefs]').forEach(a => { const h = JSON.parse(a.dataset.hrefs); a.setAttribute('href', h[lang] || h.en); });
+  root.querySelectorAll('button[data-set-lang]').forEach(b => {
+    const on = b.dataset.setLang === lang; b.setAttribute('aria-pressed', String(on));
+    if (on) document.querySelectorAll('.lang-now').forEach(n => { n.textContent = b.textContent; n.lang = lang; });
+  });
   const title = document.querySelector('[data-i18n-title]');
   if (title) document.title = title.dataset.i18nTitle === 'title' ? t('title') : t(title.dataset.i18nTitle) + ' · LunaVerta';
 }
@@ -85,26 +89,22 @@ function setLang(l) {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-set-lang]');
   if (b && b.tagName === 'A') { try { localStorage.setItem(KEY, b.dataset.setLang); } catch (x) {} return; } // a link in the language menu: remember, then follow it
-  if (b) setLang(b.dataset.setLang);
-  // the language menu closes when you click outside it
-  document.querySelectorAll('details.lang-menu[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  if (b) { setLang(b.dataset.setLang); const d = b.closest('details'); if (d) d.open = false; }
+  // the small menus at the top (languages, Premium) close when you click outside them
+  document.querySelectorAll('details.pop[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  // on a phone the whole menu sits behind one button
+  const m = e.target.closest('.menu-btn'), nav = document.getElementById('topNav');
+  if (m) menu(!nav.classList.contains('open')); else if (nav && nav.classList.contains('open') && (!nav.contains(e.target) || e.target.closest('a'))) menu(false);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('details.lang-menu[open]').forEach(d => { d.open = false; d.querySelector('summary').focus(); }); });
-// A one-time note that the site uses no cookies. Nothing to consent to: the
-// only things stored are the visitor's own settings and the offline copy.
-const NOTICE = 'lunaverta-notice';
-function notice() {
-  try { if (localStorage.getItem(NOTICE)) return; } catch (e) {}
-  if (document.getElementById('cookieNote')) return;
-  const el = document.createElement('div');
-  el.id = 'cookieNote'; el.className = 'cookie-note'; el.setAttribute('role', 'region'); el.setAttribute('data-i18n-attr', 'aria-label:notice.aria');
-  el.innerHTML = '<p><span data-i18n="notice.text"></span> <a href="/privacy.html" data-i18n="notice.more"></a></p><button type="button" class="btn sm primary" data-i18n="notice.ok"></button>';
-  el.querySelector('button').addEventListener('click', () => {
-    try { localStorage.setItem(NOTICE, '1'); } catch (e) {}
-    el.remove();
-  });
-  document.body.appendChild(el);
+function menu(open) {
+  const nav = document.getElementById('topNav'), btn = document.querySelector('.menu-btn'); if (!nav || !btn) return;
+  nav.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open));
 }
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const d = document.querySelector('details.pop[open]'); if (d) { d.open = false; d.querySelector('summary').focus(); return; }
+  const btn = document.querySelector('.menu-btn[aria-expanded="true"]'); if (btn) { menu(false); btn.focus(); }
+});
 // "Report a problem": a ready-made e-mail with the page and browser, nothing else
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('[data-report]'); if (!a) return;
@@ -113,6 +113,6 @@ document.addEventListener('click', e => {
   a.href = 'mailto:lee@midttech.com?subject=' + encodeURIComponent(t('report.subject')) + '&body=' + encodeURIComponent(body);
 });
 window.LV = { t, apply, setLang, get lang() { return lang; } };
-function start() { apply(); } // no cookie note: the footer says it, and there is nothing to consent to
+const start = () => apply();
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

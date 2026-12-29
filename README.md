@@ -80,7 +80,6 @@ scripts/
   lang/*.mjs          page texts for each extra language (sv, no, de, es, fr)
   guides*.mjs         the guides, adapted to each country (guides-local.mjs: guides in one language only)
   business.mjs        the "For business" page in every language
-  icons.mjs           the tool icons
   tool-keywords.mjs   other words people search tools by (for the tool search)
   make-share-images.mjs  the share images in docs/og (run after renaming a tool or guide)
   vendor.mjs          copies the libraries from node_modules into docs/vendor

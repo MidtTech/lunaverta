@@ -85,11 +85,11 @@ function kindOfMime(t) { if (!t) return null; for (const [re, k] of MIME_KIND) i
 // (Compress PDF, Remove PDF metadata, PDF to text, Remove prices).
 const PAGE_ONLY = { pdf: ['shrink', 'clean', 'txt', 'prices', 'compare', 'extract', 'altmerge', 'blank', 'flatten', 'grey', 'repair', 'meta', 'images', 'nup', 'crop', 'headfoot'], image: ['scan'] };
 let chainTarget = ''; // set while a finished result is sent on to another tool ("Continue with this file")
-function targetsFor(file) {
+function targetsFor(file, preset = PRESET) {
   const k = kindOf(file); if (!k) return [];
   const e = SAME[ext(file.name)] || ext(file.name);
   const list = KINDS[k].targets.filter(t => t !== e);
-  if (PRESET && (PAGE_ONLY[k] || []).includes(PRESET)) list.push(PRESET);
+  if (preset && (PAGE_ONLY[k] || []).includes(preset)) list.push(preset);
   if (chainTarget && (PAGE_ONLY[k] || []).includes(chainTarget) && !list.includes(chainTarget)) list.push(chainTarget);
   if (k === 'image') list.push('merge'); // images can join a PDF merge
   return list;
@@ -101,7 +101,9 @@ function fileTargets(files) {
   if (!canMerge(files.map(kindOf))) s.delete('merge');
   return ORDER.filter(t => s.has(t));
 }
-const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+// "2,5 KB" or "2.5 KB", the way the page's language writes numbers
+const inLang = (n, o) => n.toLocaleString(document.documentElement.lang || 'en', o), dec = (n, d) => inLang(n, { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? dec(n / 1024, n < 10240 ? 1 : 0) + ' KB' : dec(n / 1048576, 1) + ' MB';
 const kv = k => `var(${k})`;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -117,7 +119,7 @@ try {
   OPT_IDS.forEach(id => { if (id in saved) { const el = $(id); if (el.type === 'checkbox') el.checked = saved[id]; else el.value = saved[id]; } });
 } catch (e) {}
 function persistOpts() {
-  $('qOut').textContent = $('optQuality').value + '%';
+  $('qOut').textContent = inLang($('optQuality').value / 100, { style: 'percent' });
   try { const o = {}; OPT_IDS.forEach(id => { const el = $(id); o[id] = el.type === 'checkbox' ? el.checked : el.value; }); localStorage.setItem('lunaverta-opts', JSON.stringify(o)); } catch (e) {}
 }
 OPT_IDS.forEach(id => $(id).addEventListener('input', persistOpts));
@@ -1002,7 +1004,7 @@ async function sheetsToPDF(wb, title) {
 async function pdfToExcel(file, pdf, title, progress, mode) { return (await loadPart('pdf-excel', 'LVExcel')).convert(file, pdf, title, progress, mode); }
 // The page and the sheet side by side, to move the columns and join rows. The job keeps what was changed.
 async function openColumns(j) {
-  const set = blob => { j.out = { ...j.out, blob }; j.saved = false; renderJob(j); };
+  const set = blob => { j.out = { ...j.out, blob }; j.made = j.adjust.made; j.saved = false; renderJob(j); };
   await (await loadPart('pdf-excel', 'LVExcel')).open({ file: j.src, data: j.adjust, changed: set,
     save: async blob => { set(blob); const ok = await saveFile(j.out.name, blob); if (ok) { j.saved = true; renderJob(j); } return ok; } });
 }
@@ -2707,7 +2709,9 @@ function addFiles(list, opts = {}) {
   return added;
 }
 // Tool pages (e.g. /heic-to-jpg/) name the format they convert to.
-const PRESET = (document.querySelector('main[data-preset]') || {}).dataset?.preset || '';
+// It changes when another tool is picked in the menu beside the files (see "the working screen").
+const MAIN = document.querySelector('main[data-preset]') || document.createElement('main');
+let PRESET = MAIN.dataset.preset || '';
 // The PDF editor is big, so it is fetched only when a page needs it: right away (when idle) on the PDF editing pages,
 // otherwise the moment a PDF is sent to it. The version tag of app.js is reused so a new editor is never mixed with an old app.
 const ASSET_MIN = /\.min\.js(\?|$)/.test((document.currentScript && document.currentScript.src) || '') ? '.min' : ''; // the built pages use the compact copies
@@ -2782,8 +2786,9 @@ function afterAdd(added, x, y) {
   if (PRESET === 'compare') { const pdfs = tray.filter(t => t.kind === 'pdf').map(t => t.file); if (pdfs.length >= 2) openCompare(pdfs[pdfs.length - 2], pdfs[pdfs.length - 1]); else toast(T('cmp.need2')); return; }
   if (PRESET && PRESET !== 'merge' && targets.includes(PRESET)) { runBatch(files, PRESET); return; }
   if (PRESET === 'merge') return; // merge waits until the files are in order; the MERGE button is first and highlighted
-  // A short "getting ready" moment first, so the ring doesn't jump at the visitor.
-  preparing(files).then(() => openRing({ targets, files, x, y, count: added.length, subtitle: T('ring.file', { n: added.length }), modal: true }));
+  // Dropped files: the ring of formats opens where they were let go, after a short "getting ready" moment so it doesn't
+  // jump at the visitor. Files chosen any other way are already on the working screen, with the same choices as buttons.
+  if (x !== undefined) preparing(files).then(() => openRing({ targets, files, x, y, count: added.length, subtitle: T('ring.file', { n: added.length }), modal: true }));
 }
 // A small card with a spinner and a filling bar, shown for about a second and a half.
 function preparing(files) {
@@ -2805,19 +2810,18 @@ function preparing(files) {
 function renderTray() {
   const t = $('tray');
   t.innerHTML = '';
-  if (!tray.length) { t.innerHTML = `<span class="tray-empty">${esc(T('tray.empty'))}</span>`; }
   for (const it of tray) {
-    const el = document.createElement('span');
+    const el = document.createElement('div');
     el.className = 'chip'; el.style.setProperty('--k', kv(KINDS[it.kind].color));
     // With several files the order matters (merge follows it), so each one shows its first page.
     const many = tray.length > 1, pic = many && (it.kind === 'pdf' || it.kind === 'image');
     if (pic && it.kind === 'image' && !it.thumb) it.thumb = URL.createObjectURL(it.file);
     if (pic && it.kind === 'pdf' && !it.thumb && !it.thumbing) { it.thumbing = true; pdfThumb(it.file, 64).then(r => { it.thumb = r.url; it.pages = r.pages; if (tray.includes(it)) renderTray(); }).catch(() => {}); }
-    const idx = tray.indexOf(it);
-    el.innerHTML = `${pic && it.thumb ? `<img class="chip-pg" src="${it.thumb}" alt="">` : '<span class="dot"></span>'}<span class="nm" title="${esc(it.file.name)}">${esc(it.file.name)}</span><span class="sz">${it.pages ? esc(T('job.pages', { n: it.pages })) + ' · ' : ''}${fmtSize(it.file.size)}</span>${many && idx > 0 ? `<button type="button" class="chip-up" aria-label="${esc(T('tray.up', { name: it.file.name }))}" title="${esc(T('tray.up', { name: it.file.name }))}">&#8592;</button>` : ''}<button type="button" class="chip-x" aria-label="${esc(T('tray.remove', { name: it.file.name }))}">&times;</button>`;
+    const idx = tray.indexOf(it), name = esc(it.file.name), up = esc(T('tray.up', { name: it.file.name })), off = esc(T('tray.remove', { name: it.file.name }));
+    el.innerHTML = `${pic && it.thumb ? `<img class="chip-pg" src="${it.thumb}" alt="">` : '<span class="dot"></span>'}<span class="nm" title="${name}">${name}</span><span class="sz">${it.pages ? esc(T('job.pages', { n: it.pages })) + ' · ' : ''}${fmtSize(it.file.size)}</span>${many && idx > 0 ? `<button type="button" class="chip-up" aria-label="${up}" title="${up}">${ICO.up}</button>` : ''}<button type="button" class="chip-x" aria-label="${off}" title="${off}">${ICO.x}</button>`;
     el.querySelector('.chip-x').onclick = () => { tray = tray.filter(x => x !== it); if (it.thumb && it.kind === 'image') URL.revokeObjectURL(it.thumb); renderTray(); };
-    const up = el.querySelector('.chip-up'); if (up) up.onclick = () => { tray.splice(idx, 1); tray.splice(idx - 1, 0, it); renderTray(); const b = $('tray').children[idx - 1]?.querySelector('.chip-up, .chip-x'); if (b) b.focus(); };
-    if (tray.length > 1) { // drag chips to set the order, which a merge follows
+    const upBtn = el.querySelector('.chip-up'); if (upBtn) upBtn.onclick = () => { tray.splice(idx, 1); tray.splice(idx - 1, 0, it); renderTray(); const b = $('tray').children[idx - 1]?.querySelector('.chip-up, .chip-x'); if (b) b.focus(); };
+    if (tray.length > 1) { // drag files to set the order, which a merge follows
       el.draggable = true; el.title = T('tray.drag'); el.dataset.id = it.id;
       el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-lunaverta-chip', String(it.id)); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); });
       el.addEventListener('dragend', () => el.classList.remove('dragging'));
@@ -2826,7 +2830,8 @@ function renderTray() {
         const id = +e.dataTransfer.getData('text/x-lunaverta-chip'); if (!id || id === it.id) return;
         e.preventDefault();
         const from = tray.findIndex(x => x.id === id), moved = tray.splice(from, 1)[0];
-        const r = el.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+        // under each other: above or below the middle; side by side (after the first result): left or right of it
+        const r = el.getBoundingClientRect(), beside = getComputedStyle(t).display === 'flex', after = beside ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
         tray.splice(tray.indexOf(it) + (after ? 1 : 0), 0, moved);
         renderTray();
       });
@@ -2836,15 +2841,24 @@ function renderTray() {
   const targets = fileTargets(tray.map(x => x.file));
   if (PRESET && targets.includes(PRESET)) targets.unshift(...targets.splice(targets.indexOf(PRESET), 1));
   $('targets').hidden = !targets.length;
-  const row = $('targetRow'); row.innerHTML = '';
+  // the tool in use gets a button of its own above the other choices
+  const row = $('targetRow'), first = $('targetMain'); row.innerHTML = first.innerHTML = '';
   for (const tg of targets) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'tgt' + (tg === PRESET ? ' preset' : ''); b.style.setProperty('--k', kv(OUT[tg].k)); b.textContent = label(tg);
+    const b = document.createElement('button'), own = tg === PRESET;
+    b.type = 'button'; b.className = 'tgt' + (own ? ' preset' : ''); b.textContent = OUT[tg].tool ? T('tgt.' + tg) : tg.toUpperCase();
     b.onclick = () => runBatch(tray.map(x => x.file), tg);
-    row.appendChild(b);
+    b.onmouseenter = b.onfocus = () => tip(tg); b.onmouseleave = b.onblur = () => tip();
+    (own ? first : row).appendChild(b);
   }
-  $('clearTray').disabled = !tray.length;
+  first.hidden = !first.childElementCount; $('targetLabel').textContent = T(tray.length > 1 ? 'convertAll' : 'rd.pick'); tip();
+  $('files').classList.toggle('order', PRESET === 'merge' || PRESET === 'altmerge');
+  workScreen();
 }
+// One line under the choices that says what the one under the pointer does
+function tip(t) { const k = 'rd.' + t; $('targetTip').textContent = !t ? '' : T(k) !== k ? T(k) : T('rd.format', { t: label(t) }); }
+// Small icons for the buttons in the lists
+const ico = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICO = { up: ico('M12 19V5m-6 6 6-6 6 6'), x: ico('M6 6l12 12M18 6 6 18'), more: ico('M5 12h.01M12 12h.01M19 12h.01').replace('stroke-width="2"', 'stroke-width="3"') };
 
 // ---------- running jobs ----------
 function newJob(srcName, target, kindColor) {
@@ -2869,7 +2883,7 @@ async function finishJob(j, outs) {
     if (outs[0].noteKey) { j.noteKey = outs[0].noteKey; j.noteVars = outs[0].noteVars; }
   }
   if (/^image\//.test(j.out.blob.type)) j.url = URL.createObjectURL(j.out.blob);
-  j.adjust = outs.length === 1 ? outs[0].adjust : null;
+  j.adjust = outs.length === 1 ? outs[0].adjust : null; j.made = outs.length === 1 ? outs[0].made : null;
   j.status = 'done'; j.progress = 1; renderJob(j); updateFoot();
   if (isPdfOut(j)) pdfPreview(j).catch(() => {}); // locked or odd PDFs simply keep the plain icon
 }
@@ -2917,7 +2931,7 @@ function failJob(j, err) {
 }
 async function runBatch(files, target) {
   closeRing();
-  const o = opts();
+  const o = opts(), again = j => () => { Object.assign(o, opts()); j.retry(); }; // the same job once more, with the settings as they are now
   if (target === 'protect' || target === 'unlock') {
     o.password = await askPassword(target);
     if (o.password === null) return;
@@ -2990,7 +3004,8 @@ async function runBatch(files, target) {
   if (target === 'merge') {
     if (!canMerge(ok.map(x => x.kind))) { toast(T('toast.mergeTwo')); return; }
     const j = newJob(`${ok.length} ${T('job.files')}`, 'merge');
-    j.label = T('merge.name') + '.pdf'; j.srcLabel = 'PDF';
+    j.label = T('merge.name') + '.pdf'; j.what = `${T('work.n', { n: ok.length })} \u2192 PDF`;
+    j.uses = ok.map(x => [x.kind, 'merge']); if (ok.some(x => x.kind === 'image')) j.again = again(j);
     track(j, async () => [{ name: T('merge.name') + '.pdf', blob: await mergeToPDF(ok.map(x => x.f), o, p => setProgress(j, p)) }]);
     return;
   }
@@ -3000,7 +3015,7 @@ async function runBatch(files, target) {
   const imgs = ok.filter(x => x.kind === 'image');
   if (target === 'pdf' && o.merge && imgs.length > 1) {
     const j = newJob(`${imgs.length} images`, 'pdf');
-    j.label = 'images-merged.pdf';
+    j.label = 'images-merged.pdf'; j.what = `${T('work.n', { n: imgs.length })} \u2192 PDF`; j.uses = [['image', 'pdf']]; j.again = again(j);
     track(j, async () => {
       const cs = [];
       for (let i = 0; i < imgs.length; i++) {
@@ -3013,7 +3028,7 @@ async function runBatch(files, target) {
   }
   for (const x of ok) {
     if (target === 'pdf' && o.merge && imgs.length > 1 && x.kind === 'image') continue;
-    const j = newJob(x.f.name, target); j.src = x.f;
+    const j = newJob(x.f.name, target); j.src = x.f; j.again = again(j);
     const run = track(j, () => CONVERT[x.kind](x.f, target, o, p => setProgress(j, p)));
     if (tables === 1 && x.kind === 'pdf') run.then(() => { if (j.status === 'done' && j.adjust && !document.querySelector('dialog[open]')) return openColumns(j); }).catch(e => toast(e.message));
   }
@@ -3021,7 +3036,11 @@ async function runBatch(files, target) {
 // Runs a job, and keeps how it was run, so a failed file can be tried again with the same
 // settings (the other files in the batch keep their results).
 function track(j, run) {
-  j.retry = () => { j.status = 'working'; j.error = ''; j.progress = 0; renderJob(j); updateFoot(); track(j, run); };
+  j.retry = () => {
+    if (j.url) URL.revokeObjectURL(j.url);
+    Object.assign(j, { status: 'working', error: '', progress: 0, t0: 0, out: null, url: null, preview: null, pages: 0, noteKey: null, made: null, adjust: null, saved: false });
+    renderJob(j); updateFoot(); track(j, run);
+  };
   j.waiting = true;
   return schedule(async () => {
     j.waiting = false;
@@ -3042,7 +3061,17 @@ function stateText(j) {
   const pct = Math.round(j.progress * 100) + '%', el = performance.now() - (j.t0 || performance.now());
   return j.progress > .04 && j.progress < .98 && el > 3000 ? pct + ' · ' + fmtLeft(el * (1 - j.progress) / j.progress) : pct;
 }
-function setProgress(j, p) { if (j.cancelled) throw new Error(STOPPED); if (!j.t0) j.t0 = performance.now(); j.progress = p; const bar = j.el && j.el.querySelector('.bar'); if (bar) { bar.style.strokeDashoffset = 100.5 * (1 - p); j.el.querySelector('.ring-progress').classList.remove('spin'); } const st = j.el && j.el.querySelector('.state'); if (st) st.textContent = stateText(j); }
+// How far a file has come, as the moon: a thin crescent at the start, full when it is done.
+// The lit part is the right half of the disc plus or minus the ellipse that divides day from night.
+const moonPath = p => { p = Math.min(1, Math.max(0, p)); return `M12 3A9 9 0 0 1 12 21A${(9 * Math.abs(1 - 2 * p)).toFixed(2)} 9 0 0 ${p < .5 ? 0 : 1} 12 3Z`; };
+const moon = (p, spin) => `<svg class="moon${spin ? ' spin' : ''}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="${moonPath(p)}"/></svg>`;
+function setProgress(j, p) {
+  if (j.cancelled) throw new Error(STOPPED);
+  if (!j.t0) j.t0 = performance.now();
+  j.progress = p;
+  const m = j.el && j.el.querySelector('.moon'); if (m) { m.classList.remove('spin'); m.querySelector('path').setAttribute('d', moonPath(p)); }
+  const st = j.el && j.el.querySelector('.state'); if (st) st.textContent = stateText(j);
+}
 
 const SHRINKS = new Set(['shrink', 'vshrink', 'imgedit', 'grey', 'clean', 'jpg', 'webp']);
 function renderJob(j, isNew) {
@@ -3051,21 +3080,25 @@ function renderJob(j, isNew) {
   el.className = 'row ' + j.status; el.style.setProperty('--k', kv(j.k));
   const name = j.out ? j.out.name : (j.label || base(j.srcName) + '.' + (OUT[j.target].tool ? 'pdf' : j.target));
   const srcExt = j.srcLabel || ext(j.srcName) || T('job.files');
-  let thumb;
-  if (j.status === 'working') thumb = `<svg class="ring-progress spin" viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="16"/><circle class="bar" cx="18" cy="18" r="16" stroke-dasharray="100.5" stroke-dashoffset="${100.5 * (1 - Math.max(.25, j.progress))}"/></svg>`;
-  else if (j.url || j.preview) thumb = `<img src="${j.url || j.preview}" alt=""${j.preview ? ' class="page"' : ''}>`;
-  else thumb = esc(j.status === 'err' ? '!' : OUT[j.target].tool ? (ext(name) || 'pdf') : j.target);
+  const pic = j.status === 'done' && (j.url || j.preview) ? `<img class="pic${j.preview ? ' page' : ''}" src="${j.url || j.preview}" alt="">` : '';
+  const sign = j.status === 'err' ? '<span class="bad" aria-hidden="true">!</span>' : j.status === 'done' ? moon(1) : moon(j.progress || .22, !j.progress);
   // Tools that make files smaller say how much: 8.4 MB → 2.1 MB · 75 % smaller
   const pct = j.status === 'done' && j.src && SHRINKS.has(j.target) && !/\.zip$/i.test(j.out.name) ? Math.round(100 * (1 - j.out.blob.size / j.src.size)) : 0;
-  const state = j.status === 'working' ? stateText(j) : j.status === 'done' ? (pct >= 1 ? T('job.smaller', { a: fmtSize(j.src.size), b: fmtSize(j.out.blob.size), p: pct }) : fmtSize(j.out.blob.size)) : '';
-  const note = [j.noteKey ? T(j.noteKey, j.noteVars) : '', j.pages ? T('job.pages', { n: j.pages }) : ''].filter(Boolean).join(' · ');
+  const state = j.status === 'working' ? stateText(j) : pct >= 1 ? T('job.smaller', { a: fmtSize(j.src.size), b: fmtSize(j.out.blob.size), p: pct }) : '';
+  const note = [j.made ? T('xl.made', j.made) : '', j.noteKey ? T(j.noteKey, j.noteVars) : '', j.pages ? T('job.pages', { n: j.pages }) : ''].filter(Boolean).join(' · ');
   const next = j.status === 'done' ? nextSteps(j) : [];
-  el.innerHTML = `<div class="thumb">${thumb}</div>
-    <div class="info"><span class="fn" title="${esc(name)}">${esc(name)}</span>
-    <span class="meta"><span class="route">${esc(srcExt.toUpperCase())} &rarr; <b>${esc(label(j.target))}</b></span><span class="state">${esc(state)}</span>${note ? `<span>${esc(note)}</span>` : ''}${j.error ? `<span class="msg">${esc(j.error)}</span>` : ''}</span></div>
-    <div class="acts">${j.status === 'working' ? `<button class="btn sm ghost stop" type="button">${esc(T('job.stop'))}</button>` : j.status === 'done' ? `${canShareFiles ? `<button class="btn sm ghost share" type="button">${esc(T('job.share'))}</button>` : ''}${j.adjust ? `<button class="btn sm ghost adjust" type="button">${esc(T('xl.adjust'))}</button>` : ''}<button class="btn sm save" type="button">${esc(T(j.saved ? 'job.saved' : 'job.save'))}</button>` : j.status === 'err' ? `${j.error === T('err.pdf.locked') && j.src && j.target !== 'unlock' ? `<button class="btn sm unlock" type="button">${esc(T('tgt.unlock'))}</button>` : j.retry ? `<button class="btn sm retry" type="button">${esc(T('job.retry'))}</button>` : ''}<button class="btn sm ghost dismiss" type="button">${esc(T('job.dismiss'))}</button>` : ''}</div>
+  const what = j.what || `${srcExt.toUpperCase()} → ${OUT[j.target].tool ? T('tgt.' + j.target) : j.target.toUpperCase()}`, btn = (cls, text, main) => `<button class="btn sm ${cls}${main ? ' primary' : ''}" type="button">${esc(text)}</button>`;
+  const cont = T('next.h').replace(/[\s\u00a0]*:$/, '');
+  const acts = j.status === 'working' ? btn('ghost stop', T('job.stop'))
+    : j.status === 'done' ? (next.length ? `<button class="btn sm ghost more" type="button" aria-expanded="false" aria-label="${esc(cont)}" title="${esc(cont)}">${ICO.more}</button>` : '') + (canShareFiles ? btn('ghost share', T('job.share')) : '') + (j.adjust ? btn('ghost adjust', T('xl.adjust')) : '') + btn('save', T(j.saved ? 'job.saved' : 'job.save'), !j.saved)
+    : (j.error === T('err.pdf.locked') && j.src && j.target !== 'unlock' ? btn('unlock', T('tgt.unlock'), true) : j.retry ? btn('retry', T('job.retry')) : '') + btn('ghost dismiss', T('job.dismiss'));
+  el.innerHTML = `<div class="c-file">${sign}${pic}<span class="fn" title="${esc(name)}">${esc(name)}</span></div>
+    <div class="meta"><span class="route">${esc(what)}</span>${state ? `<span class="state">${esc(state)}</span>` : ''}${note ? `<span>${esc(note)}</span>` : ''}${j.error ? `<span class="msg">${esc(j.error)}</span>` : ''}</div>
+    <div class="c-size">${j.status === 'done' ? esc(fmtSize(j.out.blob.size)) : ''}</div>
+    <div class="acts">${acts}</div>
     ${next.length ? `<div class="next"><span>${esc(T('next.h'))}</span>${next.map(t => `<button type="button" class="nx" data-next="${t}">${esc(OUT[t] && OUT[t].tool ? T('tgt.' + t) : t.toUpperCase())}</button>`).join('')}</div>` : ''}`;
   el.querySelectorAll('[data-next]').forEach(b => { b.onclick = () => continueWith(j, b.dataset.next).catch(e => toast(e.message)); });
+  const mo = el.querySelector('.more'); if (mo) mo.onclick = () => { j.open = !el.classList.contains('open'); openNext(); };
   const sh = el.querySelector('.share'); if (sh) sh.onclick = async () => { try { await navigator.share({ files: [new File([j.out.blob], j.out.name, { type: j.out.blob.type })], title: j.out.name }); } catch (e) { if (e.name !== 'AbortError') toast(T('save.failed')); } };
   const sv = el.querySelector('.save'); if (sv) sv.onclick = async () => { if (await saveFile(j.out.name, j.out.blob, sv)) j.saved = true; };
   const ad = el.querySelector('.adjust'); if (ad) ad.onclick = () => openColumns(j).catch(e => toast(e.message));
@@ -3074,14 +3107,17 @@ function renderJob(j, isNew) {
   const ul = el.querySelector('.unlock'); if (ul) ul.onclick = () => { jobs = jobs.filter(x => x !== j); el.remove(); updateFoot(); runBatch([j.src], 'unlock'); };
   const dm = el.querySelector('.dismiss'); if (dm) dm.onclick = () => { jobs = jobs.filter(x => x !== j); el.remove(); updateFoot(); };
   if (isNew) $('manifest').prepend(el);
+  openNext();
+}
+// "Continue with this file": open when there is one result, behind a small button when there are several
+function openNext() {
+  for (const j of jobs) { const on = j.open ?? jobs.length === 1; if (!j.el) continue; j.el.classList.toggle('open', on); const b = j.el.querySelector('.more'); if (b) b.setAttribute('aria-expanded', String(on)); }
 }
 function updateFoot() {
-  const done = jobs.filter(j => j.status === 'done');
-  $('emptyOut').hidden = jobs.length > 0;
-  $('saveAll').disabled = done.length < 1;
-  $('clearOut').disabled = !jobs.length || jobs.some(j => j.status === 'working');
-  const w = jobs.filter(j => j.status === 'working').length;
-  $('outCount').textContent = jobs.length ? (w ? T('out.converting', { n: w }) : T('out.ready', { n: done.length })) : '';
+  const done = jobs.filter(j => j.status === 'done').length, busy = jobs.filter(j => j.status === 'working').length;
+  $('saveAll').disabled = done < 2; // one file is saved from its own line
+  $('clearOut').disabled = busy > 0;
+  openNext(); workScreen();
 }
 
 // ---------- saving ----------
@@ -3130,14 +3166,129 @@ async function saveFile(filename, blob, btn) {
 $('saveAll').onclick = async () => {
   const done = jobs.filter(j => j.status === 'done');
   if (!done.length) return;
-  if (done.length === 1) return saveFile(done[0].out.name, done[0].out.blob, $('saveAll'));
   const b = $('saveAll'); b.disabled = true; b.textContent = T('out.zipping');
   try { const z = await zipOf(done.map(j => j.out)); saveFile('lunaverta-converted.zip', z); }
   catch (e) { toast(e.message); }
   finally { b.textContent = T('out.saveAll'); updateFoot(); }
 };
-$('clearOut').onclick = () => { jobs.forEach(j => j.url && URL.revokeObjectURL(j.url)); jobs = jobs.filter(j => j.status === 'working'); $('manifest').querySelectorAll('.row:not(.working)').forEach(r => r.remove()); updateFoot(); };
-$('clearTray').onclick = () => { tray = []; renderTray(); };
+// "Clear list": the files and the results, and the page is back at the start
+function clearList() {
+  tray.forEach(it => { if (it.thumb && it.kind === 'image') URL.revokeObjectURL(it.thumb); }); tray = [];
+  jobs.forEach(j => j.url && j.status !== 'working' && URL.revokeObjectURL(j.url)); jobs = jobs.filter(j => j.status === 'working');
+  $('manifest').querySelectorAll('.row:not(.working)').forEach(r => r.remove());
+  renderTray(); updateFoot();
+}
+$('clearOut').onclick = clearList;
+
+// ---------- the working screen ----------
+// As soon as there are files or results, the page becomes a place to work: the tools to the left, the files and
+// results in the middle, and the settings that matter for them to the right. When the list is cleared, the page is back.
+const root = document.documentElement, toolNav = document.querySelector('.tools'), wide = matchMedia('(min-width: 1100px)');
+const PAGE = { tool: MAIN.dataset.tool || '', preset: PRESET, mode: MAIN.dataset.mode || '', name: $('h-work').textContent };
+let tool = PAGE.tool;
+function workScreen() {
+  const on = tray.length > 0 || jobs.length > 0, busy = jobs.filter(j => j.status === 'working').length, done = jobs.filter(j => j.status === 'done').length;
+  $('outCount').textContent = jobs.length ? [busy ? T('out.converting', { n: busy }) : '', done ? T('out.ready', { n: done }) : ''].filter(Boolean).join(' · ') : tray.length ? T('work.n', { n: tray.length }) : '';
+  $('work').classList.toggle('has-jobs', jobs.length > 0);
+  if (on !== root.classList.contains('working')) {
+    root.classList.toggle('working', on); $('work').hidden = !on;
+    if (!on && tool !== PAGE.tool) useTool(PAGE);
+    (on ? MAIN : document.querySelector('.hero-text')).append($('options'));
+    $('options').hidden = true; $('optAgain').hidden = true;
+    for (const id of ['optToggle', 'optPre']) $(id).setAttribute('aria-expanded', 'false');
+    sideMenu(); scrollTo(0, 0);
+    if (on) $('h-work').focus({ preventScroll: true }); // the button that was pressed is gone; carry on from the heading
+  }
+  relevantOptions();
+}
+// The list of tools works as a menu here: the groups fold, and a tool picked in it is used on the files that are already open.
+function sideMenu() {
+  const on = root.classList.contains('working') && wide.matches, box = $('toolFind'), hint = T('tools.find');
+  box.placeholder = on ? hint.split(',')[0] : hint;
+  for (const g of toolNav.querySelectorAll('.tg')) {
+    const h = g.querySelector('h3'), name = h.dataset.name || (h.dataset.name = h.textContent);
+    g.classList.remove('open');
+    if (on) h.innerHTML = `<button type="button" aria-expanded="false"><span>${esc(name)}</span><small>${g.querySelectorAll('li').length}</small></button>`; else h.textContent = name;
+  }
+  recentTools();
+}
+wide.addEventListener('change', () => { sideMenu(); relevantOptions(); });
+function useTool(t) {
+  tool = t.tool; PRESET = MAIN.dataset.preset = t.preset; MAIN.dataset.mode = t.mode; $('h-work').textContent = t.name;
+  toolNav.querySelectorAll('.tg a').forEach(a => { if (a.dataset.t === tool) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  recentTools();
+}
+const fitsTool = (preset, files) => {
+  if (!preset || !files.length) return false;
+  const kinds = files.map(kindOf);
+  if (preset === 'merge') return kinds.some(k => k === 'pdf' || k === 'image');
+  if (preset === 'prices' || preset === 'compare') return kinds.includes('pdf');
+  return files.some(f => targetsFor(f, preset).includes(preset));
+};
+toolNav.addEventListener('click', e => {
+  const b = e.target.closest('.tg h3 button');
+  if (b) { const open = b.closest('.tg').classList.toggle('open'); b.setAttribute('aria-expanded', String(open)); return; }
+  const a = e.target.closest('a[data-t]');
+  if (!a || !root.classList.contains('working') || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (fitsTool(a.dataset.p, tray.map(x => x.file))) {
+    e.preventDefault();
+    if (find.value) { find.value = ''; find.dispatchEvent(new Event('input')); }
+    useTool({ tool: a.dataset.t, preset: a.dataset.p, mode: a.dataset.m || '', name: a.textContent });
+    rememberTool(); renderTray(); scrollTo(0, 0);
+    afterAdd(tray.slice());
+  } else { // it can't use these files: its page opens beside this one, so nothing here is lost
+    a.target = '_blank'; setTimeout(() => a.removeAttribute('target'));
+  }
+});
+// "Tools" at the top: straight to the search field
+document.querySelector('.top-nav a[href="#h-tools"]')?.addEventListener('click', e => {
+  if (root.classList.contains('working')) { e.preventDefault(); toolNav.scrollIntoView({ block: 'nearest' }); }
+  if (wide.matches) setTimeout(() => $('toolFind').focus({ preventScroll: true }), 60);
+});
+// The last three tools used (their names only, kept in this browser), at the top of the list
+const RECENT = 'lunaverta-recent';
+const recentIds = () => { try { const l = JSON.parse(localStorage.getItem(RECENT) || '[]'); return Array.isArray(l) ? l.filter(x => typeof x === 'string') : []; } catch (e) { return []; } };
+function rememberTool() {
+  if (!tool) return;
+  try { localStorage.setItem(RECENT, JSON.stringify([tool, ...recentIds().filter(x => x !== tool)].slice(0, 4))); } catch (e) {}
+  recentTools();
+}
+function recentTools() {
+  const box = $('recent'), on = root.classList.contains('working');
+  const links = recentIds().filter(id => on || id !== tool).slice(0, 3).map(id => toolNav.querySelector(`.tg a[data-t="${CSS.escape(id)}"]`)).filter(Boolean);
+  box.hidden = !links.length;
+  box.querySelector('ul').replaceChildren(...links.map(a => { const li = document.createElement('li'), c = a.cloneNode(true); li.append(c); return li; }));
+}
+document.addEventListener('lv-files', rememberTool);
+
+// Settings: which ones matter when a file of this kind becomes this format
+const PIC = ['image', 'pdf', 'video'];
+const OPT_USE = {
+  quality: (k, t) => (PIC.includes(k) && (t === 'jpg' || t === 'webp')) || (k === 'image' && (t === 'pdf' || t === 'merge')),
+  size: (k, t) => (PIC.includes(k) && ['png', 'jpg', 'webp', 'gif', 'bmp'].includes(t)) || (k === 'image' && (t === 'pdf' || t === 'merge')),
+  merge: (k, t) => k === 'image' && t === 'pdf',
+  pdfq: (k, t) => k === 'doc' && t === 'pdf',
+  ocr: (k, t) => t === 'ocr' || (k === 'pdf' && t === 'xlsx'),
+  kbps: (k, t) => t === 'mp3',
+  gif: (k, t) => k === 'video' && t === 'gif'
+};
+const ONE_KIND = { 'heic-to-jpg': 'image', 'png-to-jpg': 'image', 'webp-to-jpg': 'image', 'pdf-to-jpg': 'pdf', 'images-to-pdf': 'image', 'word-to-pdf': 'doc', 'excel-to-pdf': 'data', 'powerpoint-to-pdf': 'slides', 'publisher-to-pdf': 'publisher', 'video-to-mp3': 'video' };
+const usesOf = j => j.uses || (j.src ? [[kindOf(j.src), j.target]] : []);
+function relevantOptions() {
+  const on = root.classList.contains('working'), pairs = on ? [...jobs.flatMap(usesOf), ...tray.flatMap(x => (PRESET ? [PRESET] : targetsFor(x.file)).map(t => [x.kind, t]))]
+    : PRESET ? (ONE_KIND[tool] ? [ONE_KIND[tool]] : Object.keys(KINDS)).map(k => [k, PRESET]) : [];
+  let any = false;
+  document.querySelectorAll('#options [data-opt]').forEach(el => { const use = pairs.some(([k, t]) => OPT_USE[el.dataset.opt](k, t)); el.hidden = !use; any = any || use; });
+  $('optPre').hidden = on || !any;
+  const none = !any && $('optAskWrap').hidden; MAIN.classList.toggle('no-opts', none); $('optToggle').hidden = none;
+}
+for (const id of ['optToggle', 'optPre']) $(id).onclick = () => { const o = $('options'), open = o.hidden; o.hidden = !open; $(id).setAttribute('aria-expanded', String(open)); if (open) o.scrollIntoView({ block: 'nearest' }); };
+// A setting changed after the files were made: offer to make them again with it
+$('options').addEventListener('input', e => {
+  const l = e.target.closest('[data-opt]'); if (!l) return;
+  if (jobs.some(j => j.status === 'done' && j.again && usesOf(j).some(([k, t]) => OPT_USE[l.dataset.opt](k, t)))) $('optAgain').hidden = false;
+});
+$('optAgain').onclick = () => { $('optAgain').hidden = true; jobs.filter(j => j.status === 'done' && j.again && usesOf(j).some(([k, t]) => Object.values(OPT_USE).some(f => f(k, t)))).forEach(j => j.again()); };
 
 // ---------- the ring ----------
 const ring = $('ring'), svg = $('ringSvg'), scrim = $('scrim');
@@ -3283,22 +3434,11 @@ async function filesFromFolders(entries) {
 }
 
 // ---------- picking files ----------
-$('pick').onclick = () => $('fileInput').click();
-// Settings stay folded away until someone asks for them.
-$('optToggle').onclick = () => { const o = $('options'), open = o.hidden; o.hidden = !open; $('optToggle').setAttribute('aria-expanded', String(open)); };
-// Remember the last tool page used, and mark it among the shortcuts on the front page.
-try {
-  if (PRESET) localStorage.setItem('lunaverta-last', location.pathname);
-  const last = localStorage.getItem('lunaverta-last');
-  const a = last && [...document.querySelectorAll('.pop-grid a')].find(x => x.getAttribute('href') === last);
-  if (a) { a.classList.add('recent'); a.insertAdjacentHTML('afterbegin', `<span class="pop-tag" data-i18n="pop.recent">${esc(T('pop.recent'))}</span>`); }
-} catch (e) {}
+for (const id of ['pick', 'pick2', 'addMore']) $(id).onclick = () => $('fileInput').click();
 $('fileInput').accept = Object.values(KINDS).flatMap(k => k.exts.map(e => '.' + e)).join(',');
 $('fileInput').onchange = e => {
   const added = addFiles([...e.target.files]); e.target.value = '';
-  if (!added.length) return;
-  const r = $('pick').getBoundingClientRect();
-  afterAdd(added, Math.min(innerWidth / 2, r.left + r.width / 2), Math.min(innerHeight / 2 + 40, r.bottom + 170));
+  afterAdd(added);
 };
 // "Try it with a sample file": a made-up PDF from this site, opened as if the visitor had chosen it
 document.addEventListener('click', async e => {
@@ -3308,7 +3448,7 @@ document.addEventListener('click', async e => {
     const r = await fetch(b.dataset.sample); if (!r.ok) throw new Error(r.status);
     const file = new File([await r.blob()], b.dataset.sample.split('/').pop(), { type: 'application/pdf' });
     const added = addFiles([file]);
-    if (added.length) { const p = $('pick').getBoundingClientRect(); afterAdd(added, Math.min(innerWidth / 2, p.left + p.width / 2), Math.min(innerHeight / 2 + 40, p.bottom + 170)); }
+    afterAdd(added);
   } catch (err) { toast(T('job.failed')); } finally { b.disabled = false; }
 });
 // Paste files or screenshots straight in
@@ -3316,11 +3456,10 @@ addEventListener('paste', e => { const f = [...(e.clipboardData && e.clipboardDa
 
 // ---------- reference grid ----------
 function renderRef() {
-  const chip = x => OUT[x] && OUT[x].tool ? `<span class="fmt tool">${esc(T('tgt.' + x))}</span>` : `<span class="fmt">${esc(x.toUpperCase())}</span>`;
-  $('refGrid').innerHTML = Object.entries(KINDS).map(([id, k]) => `<div class="kind" style="--k:${kv(k.color)}"><h3>${esc(T('kind.' + id))}</h3>
-  <p class="note">${esc(T('note.' + id))}</p>
-  <div class="kind-row"><span class="kind-lbl">${esc(T('ref.from'))}</span><span class="fmts from">${k.exts.filter(e => !SAME[e]).map(e => `<span class="fmt">${esc(e.toUpperCase())}</span>`).join('')}</span></div>
-  <div class="kind-row"><span class="kind-lbl">${esc(T('ref.to'))}</span><span class="fmts to">${k.targets.map(chip).join('')}</span></div></div>`).join('');
+  const name = x => (OUT[x] && OUT[x].tool ? T('tgt.' + x) : x.toUpperCase());
+  $('refGrid').innerHTML = Object.entries(KINDS).map(([id, k]) => `<div class="kind"><h3>${esc(T('kind.' + id))}</h3>
+  <dl><div><dt>${esc(T('ref.from'))}</dt><dd>${k.exts.filter(e => !SAME[e]).map(e => esc(e.toUpperCase())).join(', ')}</dd></div><div><dt>${esc(T('ref.to'))}</dt><dd>${k.targets.map(x => esc(name(x))).join(', ')}</dd></div></dl>
+  <p class="note">${esc(T('note.' + id))}</p></div>`).join('');
 }
 renderRef();
 
@@ -3498,7 +3637,7 @@ const RECIPES = {
 async function runRecipe(id, files) {
   const r = RECIPES[id]; if (!r || !files.length) return;
   const j = newJob(files.length === 1 ? files[0].name : (r.group || 'files'), r.target || 'pdf');
-  j.srcLabel = T('recipe.' + id + '.t');
+  j.what = T('recipe.' + id + '.t');
   // "kept the original" would be misleading after earlier steps changed the file
   const tidy = outs => outs.map(x => (x.noteKey === 'shrink.kept' ? { name: x.name, blob: x.blob } : x));
   try { await finishJob(j, tidy(await r.run(files, opts(), p => setProgress(j, Math.min(.99, p))))); }
@@ -3516,10 +3655,9 @@ document.addEventListener('click', e => {
 // ---------- QR code generator (its own page) ----------
 // The code is made right here and holds the text itself, so there is no redirect link that could track or expire.
 async function openQR() {
-  const panel = document.querySelector('.panel'); if (!panel) return;
+  const hero = document.querySelector('.hero'); if (!hero) return;
   await lib('qr');
   qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s));
-  document.querySelectorAll('.main > .panel').forEach(el => { el.hidden = true; }); // no file list on this page
   const box = document.createElement('section'); box.className = 'qr-panel';
   const f = (id, key, type = 'text', extra = '') => `<label>${esc(T(key))}<input id="${id}" type="${type}" ${extra}></label>`;
   box.innerHTML = `<h2 id="h-qr" class="sr-only">${esc(T('qr.h'))}</h2>
@@ -3539,7 +3677,7 @@ async function openQR() {
       <p class="pw-note">${esc(T('qr.note'))}</p>
     </div><div class="qr-out"><canvas id="qrCanvas" width="512" height="512" aria-label="QR"></canvas><p class="qr-msg" id="qrMsg" aria-live="polite"></p>
       <div class="pw-btns"><button type="button" class="btn sm" id="qrSvg">${esc(T('qr.svg'))}</button><button type="button" class="btn sm primary" id="qrPng">${esc(T('qr.png'))}</button></div></div></div>`;
-  panel.after(box);
+  hero.after(box); rememberTool();
   const $q = id => box.querySelector('#' + id), type = () => box.querySelector('input[name="qrType"]:checked').value;
   const escW = v => String(v).replace(/([\;,:"])/g, '\\$1'), escV = v => String(v).replace(/([\;,])/g, '\\$1').replace(/\n/g, '\\n');
   const payload = () => {
@@ -3627,14 +3765,14 @@ if (PRESET === 'qr') openQR().catch(e => toast(e.message));
 // The PDF editor (editor.js) uses these.
 window.LVApp = {
   T, esc, lib, VENDOR, PDF_OPTS, viewRect, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, pdfjsDoc, ocrRead, askOptions,
-  openTools(files) { const added = addFiles(files); afterAdd(added, innerWidth / 2, innerHeight / 2); },
+  openTools(files) { const added = addFiles(files); afterAdd(added); },
   addResult(srcName, target, outs, saved) { const j = newJob(srcName, target); j.srcLabel = 'PDF'; j.saved = !!saved; finishJob(j, outs).catch(e => failJob(j, e)); }
 };
 function gifLabels() { document.querySelectorAll('#optGif option').forEach(op => { op.textContent = T('opt.gifN', { n: op.value }); }); }
 gifLabels();
-renderTray(); updateFoot();
+renderTray(); updateFoot(); sideMenu();
 document.addEventListener('lv-lang', () => {
-  gifLabels(); renderTray(); renderRef(); updateFoot();
+  gifLabels(); renderTray(); renderRef(); updateFoot(); recentTools();
   jobs.forEach(j => renderJob(j));
   if (ringState) closeRing();
   if (!$('saveAll').disabled || $('saveAll').textContent) $('saveAll').textContent = T('out.saveAll');
@@ -3718,7 +3856,7 @@ if (new URLSearchParams(location.search).has('shared') && 'caches' in window) {
   caches.open('lunaverta-share').then(async c => {
     const keys = await c.keys(), files = [];
     for (const k of keys) { const r = await c.match(k); const b = await r.blob(); files.push(new File([b], decodeURIComponent(r.headers.get('x-name') || 'file'), { type: b.type })); await c.delete(k); }
-    if (files.length) { const added = addFiles(files); afterAdd(added, innerWidth / 2, innerHeight / 2); }
+    if (files.length) { const added = addFiles(files); afterAdd(added); }
   }).catch(() => {});
 }
 
@@ -3736,7 +3874,7 @@ async function openLaunched(params) {
     try { const V = await loadViewer(); for (let i = 0; i < files.length; i++) await V.open(files[i], params.files[i]); return; } catch (e) { /* fall back to the tools */ }
   }
   const added = addFiles(files);
-  afterAdd(added, innerWidth / 2, innerHeight / 2);
+  afterAdd(added);
 }
 // i18n.js may already have taken the launch (it holds the file while deciding about the language page).
 if (window.LV_LAUNCH) {
@@ -3820,7 +3958,7 @@ addEventListener('online', showNet); addEventListener('offline', showNet); showN
 // so "smaller", "signature" or "flette" find the right tool even when its name says something else.
 document.querySelectorAll('.tg-more').forEach(b => b.addEventListener('click', () => {
   const g = b.closest('.tg'); g.classList.remove('folded'); b.remove();
-  const next = g.querySelectorAll('.tool-grid li')[8]; if (next) next.querySelector('a').focus();
+  const next = g.querySelectorAll('.tool-grid li')[5]; if (next) next.querySelector('a').focus();
 }));
 const find = $('toolFind');
 if (find) {
@@ -3833,17 +3971,13 @@ if (find) {
     nav.classList.toggle('searching', q.length > 0);
     let hits = 0;
     for (const it of items) { const ok = !q.length || q.every(w => it.words.some(x => x.startsWith(w))); it.li.hidden = !ok; if (ok) hits++; }
-    for (const g of groups) {
-      const n = g.querySelectorAll('.tool-grid li:not([hidden])').length, small = g.querySelector('h3 small');
-      g.hidden = q.length > 0 && !n;
-      if (small) { small.dataset.n = small.dataset.n || small.textContent; small.textContent = q.length ? n : small.dataset.n; }
-    }
+    for (const g of groups) g.hidden = q.length > 0 && !g.querySelector('.tool-grid li:not([hidden])');
     none.hidden = hits > 0;
   };
   find.addEventListener('input', run);
   find.addEventListener('keydown', e => {
     if (e.key === 'Escape' && find.value) { find.value = ''; run(); e.preventDefault(); }
-    if (e.key === 'Enter') { const first = nav.querySelector('.tool-grid li:not([hidden]) a'); if (first && find.value.trim()) { e.preventDefault(); location.href = first.href; } }
+    if (e.key === 'Enter') { const first = nav.querySelector('.tool-grid li:not([hidden]) a'); if (first && find.value.trim()) { e.preventDefault(); first.click(); } }
   });
   if (find.value) run(); // the browser may restore the text when going back
 }
@@ -3857,43 +3991,11 @@ if (cl) cl.onclick = async () => {
 if ($('clearAll')) $('clearAll').onclick = async () => {
   const a = await askOptions(T('clear.title'), [{ id: 'saved', type: 'check', label: T('clear.saved') }], 'clear.ok', T('clear.note'));
   if (!a) return;
-  tray = []; renderTray();
-  jobs.forEach(j => j.url && URL.revokeObjectURL(j.url)); jobs = jobs.filter(j => j.status === 'working');
-  $('manifest').querySelectorAll('.row:not(.working)').forEach(r => r.remove()); updateFoot();
+  clearList();
   document.querySelector('.draft-bar')?.remove();
   try { indexedDB.deleteDatabase('lunaverta-draft'); } catch (e) {}
   try { if ('caches' in window) caches.delete('lunaverta-share'); } catch (e) {}
-  if (a.saved) try { ['lunaverta-signatures', 'lunaverta-templates', 'lunaverta-mk-rules'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  if (a.saved) try { ['lunaverta-signatures', 'lunaverta-templates', 'lunaverta-mk-rules', 'lunaverta-recent', 'lunaverta-last'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
   toast(T('clear.done'), true);
 };
-// The search at the top of the front page: the first matches drop down under it, so a visitor
-// who knows what they want can go straight there. Enter opens the first one.
-const top = $('topFind'), hits = $('topHits');
-if (top && find) {
-  const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ß/g, 'ss').replace(/œ/g, 'oe');
-  const items = [...document.querySelectorAll('.tools .tool-grid li')].map(li => ({ a: li.querySelector('a'), words: fold(li.dataset.k || li.textContent).split(/[^a-z0-9]+/).filter(Boolean) }));
-  const show = () => {
-    const q = fold(top.value).split(/[^a-z0-9]+/).filter(Boolean);
-    const found = q.length ? items.filter(it => q.every(w => it.words.some(x => x.startsWith(w)))) : [];
-    hits.innerHTML = q.length ? (found.length ? found.slice(0, 6).map(it => `<li><a href="${it.a.getAttribute('href')}">${it.a.innerHTML}</a></li>`).join('') + (found.length > 6 ? `<li class="more"><a href="#h-tools" data-all="1">${esc(T('tools.allHits', { n: found.length }))}</a></li>` : '') : `<li class="none">${esc(T('tools.none'))}</li>`) : '';
-    hits.hidden = !q.length;
-    top.setAttribute('aria-expanded', String(!hits.hidden));
-  };
-  top.addEventListener('input', show);
-  top.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { const a = hits.querySelector('a:not([data-all])'); if (a) { e.preventDefault(); location.href = a.href; } }
-    if (e.key === 'ArrowDown') { const a = hits.querySelector('a'); if (a) { e.preventDefault(); a.focus(); } }
-    if (e.key === 'Escape' && top.value) { top.value = ''; show(); e.preventDefault(); }
-  });
-  hits.addEventListener('keydown', e => {
-    const links = [...hits.querySelectorAll('a')], i = links.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown' && i < links.length - 1) { e.preventDefault(); links[i + 1].focus(); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? links[i - 1] : top).focus(); }
-    if (e.key === 'Escape') { e.preventDefault(); top.focus(); hits.hidden = true; }
-  });
-  // "All N results": the full list below, filtered by the same words
-  hits.addEventListener('click', e => { if (!e.target.closest('[data-all]')) return; find.value = top.value; find.dispatchEvent(new Event('input')); hits.hidden = true; });
-  document.addEventListener('click', e => { if (!e.target.closest('.top-find')) hits.hidden = true; });
-  top.addEventListener('focus', () => { if (top.value) show(); });
-}
 })();

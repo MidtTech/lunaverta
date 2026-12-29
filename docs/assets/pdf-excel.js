@@ -363,6 +363,7 @@ function build(data) {
   const n = all.reduce((m, r) => Math.max(m, r.length), 0);
   ws['!cols'] = Array.from({ length: n }, (_, c) => ({ wch: Math.min(60, all.reduce((m, r) => Math.max(m, (r[c] || '').length + 1), 6)) }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'PDF');
+  data.made = { r: all.length, c: n };
   return new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 async function convert(file, pdf, title, progress, mode) {
@@ -371,7 +372,7 @@ async function convert(file, pdf, title, progress, mode) {
   if (!pages.some(p => p.lines.length)) throw new Error(T('xl.noText'));
   const data = layOut({ pages, force: new Map() }, mode), blob = build(data);
   progress(1);
-  return [{ name: title + '.xlsx', blob, adjust: data, ...(scans ? { noteKey: 'xl.scan', noteVars: { n: scans } } : {}) }];
+  return [{ name: title + '.xlsx', blob, adjust: data, made: data.made, ...(scans ? { noteKey: 'xl.scan', noteVars: { n: scans } } : {}) }];
 }
 
 // ---------- the window: the page with its lines, and the sheet ----------

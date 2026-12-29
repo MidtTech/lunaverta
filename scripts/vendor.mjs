@@ -47,29 +47,21 @@ const VENDOR = {
   'tesseract/lang/spa.traineddata.gz': nm('@tesseract.js-data/spa/4.0.0_best_int/spa.traineddata.gz'),
   'tesseract/lang/fra.traineddata.gz': nm('@tesseract.js-data/fra/4.0.0_best_int/fra.traineddata.gz')
 };
-const FONTS = [
-  ['bricolage-grotesque', [500, 700]],
-  ['ibm-plex-sans', [400, 500, 600]],
-  ['ibm-plex-mono', [400, 500]]
-];
+// One variable font for everything. Latin covers all the site's languages; Latin Extended is only fetched for names that need it.
+const FONTS = ['albert-sans-latin-wght-normal.woff2', 'albert-sans-latin-ext-wght-normal.woff2'];
 
 mkdirSync('docs/vendor/tesseract/lang', { recursive: true });
 mkdirSync('docs/vendor/pdfjs-wasm', { recursive: true });
 mkdirSync('docs/fonts', { recursive: true });
 for (const [out, src] of Object.entries(VENDOR)) copyFileSync(src, join('docs/vendor', out));
-for (const [fam, weights] of FONTS)
-  for (const w of weights)
-    for (const sub of ['latin', 'latin-ext']) {
-      const f = `${fam}-${sub}-${w}-normal.woff2`;
-      copyFileSync(nm('@fontsource', fam, 'files', f), join('docs/fonts', f));
-    }
+for (const f of FONTS) copyFileSync(nm('@fontsource-variable/albert-sans/files', f), join('docs/fonts', f));
 console.log('Copied', Object.keys(VENDOR).length, 'libraries and fonts into docs/');
 
 // The version numbers on the licenses page and in THIRD_PARTY_NOTICES.md follow what is installed.
 const NAMES = { 'pdfjs-dist': 'PDF.js', jspdf: 'jsPDF', jszip: 'JSZip', xlsx: 'SheetJS Community Edition', mammoth: 'Mammoth', marked: 'Marked', 'pdf-lib': 'pdf-lib', 'docx-preview': 'docx-preview', html2canvas: 'html2canvas', turndown: 'Turndown', lamejs: 'lamejs', mp4box: 'MP4Box.js', 'mp4-muxer': 'mp4-muxer', 'libheif-js': 'libheif-js' };
 const esc = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 let page = readFileSync('src/static/licenses.html', 'utf8'), notices = readFileSync('THIRD_PARTY_NOTICES.md', 'utf8');
-const PLAIN = { '@neslinesli93/qpdf-wasm': 'qpdf-wasm ', 'tesseract.js': '<b>Tesseract.js</b> ', 'tesseract.js-core': 'tesseract.js-core ', 'qrcode-generator': '(qrcode-generator) ' }; // named another way in the text
+const PLAIN = { '@neslinesli93/qpdf-wasm': 'qpdf-wasm ', 'tesseract.js': '<b>Tesseract.js</b> ', 'tesseract.js-core': 'tesseract.js-core ', 'qrcode-generator': '(qrcode-generator) ', '@fontsource-variable/albert-sans': '<b>Albert Sans</b> ' }; // named another way in the text
 for (const [pkg, text] of [...Object.entries(NAMES).map(([pkg, name]) => [pkg, `<b>${name}</b> `]), ...Object.entries(PLAIN)]) {
   const { version } = JSON.parse(readFileSync(nm(pkg, 'package.json'), 'utf8'));
   page = page.replace(new RegExp(`(${esc(text)})\\d[\\w.-]*\\w`), `$1${version}`);

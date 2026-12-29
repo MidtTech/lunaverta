@@ -8,29 +8,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1c2263">
 <meta name="color-scheme" content="light dark">
+<link rel="preload" href="fonts/albert-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/app.min.css?v=9bf16f21ab">
 </head>
 <body>
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
 <div class="wrap">
-  <header>
-    <a class="brand" href="/" aria-label="LunaVerta">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="lm"><rect width="64" height="64" fill="#fff"/><circle cx="37" cy="27.5" r="9.5" fill="#000"/></mask></defs><circle cx="32" cy="32" r="24" fill="none" stroke="var(--accent)" stroke-width="7" stroke-dasharray="14 4.8" transform="rotate(-80 32 32)"/><circle cx="32" cy="32" r="12" fill="var(--moon)" mask="url(#lm)"/></svg>
-      <span class="brand-name">LunaVerta</span>
-    </a>
-    <a class="maker-head" href="https://midttech.com/" target="_blank" rel="noopener"><span data-i18n="maker.head">by Midt-Tech</span></a>
-    <div class="head-actions">
-      <a class="btn sm" href="/" data-i18n="nav.converter">Converter</a>
-      <div class="lang-switch" role="group" data-i18n-attr="aria-label:lang.label" aria-label="Language">
-        <button type="button" data-set-lang="en" aria-pressed="true" lang="en">EN</button><button type="button" data-set-lang="da" aria-pressed="false" lang="da">DA</button><button type="button" data-set-lang="sv" aria-pressed="false" lang="sv">SV</button><button type="button" data-set-lang="no" aria-pressed="false" lang="no">NO</button><button type="button" data-set-lang="de" aria-pressed="false" lang="de">DE</button><button type="button" data-set-lang="es" aria-pressed="false" lang="es">ES</button><button type="button" data-set-lang="fr" aria-pressed="false" lang="fr">FR</button>
-      </div>
-    </div>
-  </header>
+{{HEADER}}
   <main class="prose" id="main" tabindex="-1">
     <div data-lang="en" lang="en">
-    <h1>Privacy</h1>
-    <p class="muted">Last updated 6 November 2026</p>
+<div class="prose-head"><h1>Privacy</h1><p class="muted">Last updated 6 November 2026</p></div>
+<div class="prose-body">
     <p>LunaVerta is built so that your files stay with you. This page explains what that means in practice.</p>
     <h2>Who is behind LunaVerta</h2>
     <p>LunaVerta is made and run by Midt-Tech, which is the data controller for this website.</p>
@@ -55,10 +45,11 @@
     <p>Under the EU General Data Protection Regulation you can ask what personal data we hold about you and have it corrected or deleted. Since LunaVerta collects no personal data itself, there is usually nothing to hand over. You can also complain to your national data protection authority.</p>
     <h2>Contact</h2>
     <p>Questions about privacy or LunaVerta: <a href="mailto:lee@midttech.com">lee@midttech.com</a>. Website: <a href="https://midttech.com/" target="_blank" rel="noopener">midttech.com</a></p>
+</div>
     </div>
     <div data-lang="da" hidden lang="da">
-    <h1>Privatliv</h1>
-    <p class="muted">Senest opdateret 30. oktober 2026</p>
+<div class="prose-head"><h1>Privatliv</h1><p class="muted">Senest opdateret 30. oktober 2026</p></div>
+<div class="prose-body">
     <p>LunaVerta er bygget sådan, at dine filer bliver hos dig. Her kan du læse, hvad det betyder i praksis.</p>
     <h2>Hvem står bag LunaVerta</h2>
     <p>LunaVerta er lavet og drives af Midt-Tech, som er dataansvarlig for dette website.</p>
@@ -82,10 +73,11 @@
     <p>Efter EU's databeskyttelsesforordning (GDPR) kan du spørge, hvilke personoplysninger vi har om dig, og få dem rettet eller slettet. Da LunaVerta ikke selv indsamler personoplysninger, er der som regel intet at udlevere. Du kan også klage til Datatilsynet.</p>
     <h2>Kontakt</h2>
     <p>Spørgsmål om privatliv eller LunaVerta: <a href="mailto:lee@midttech.com">lee@midttech.com</a>. Hjemmeside: <a href="https://midttech.com/" target="_blank" rel="noopener">midttech.com</a></p>
+</div>
     </div>
     <div data-lang="sv" hidden lang="sv">
-    <h1>Integritet</h1>
-    <p class="muted">Senast uppdaterad 31 oktober 2026</p>
+<div class="prose-head"><h1>Integritet</h1><p class="muted">Senast uppdaterad 31 oktober 2026</p></div>
+<div class="prose-body">
     <p>LunaVerta är byggt så att dina filer stannar hos dig. Här kan du läsa vad det betyder i praktiken.</p>
     <h2>Vem står bakom LunaVerta</h2>
     <p>LunaVerta görs och drivs av Midt-Tech, som är personuppgiftsansvarig för den här webbplatsen.</p>
@@ -109,10 +101,11 @@
     <p>Enligt EU:s dataskyddsförordning (GDPR) kan du fråga vilka personuppgifter vi har om dig och få dem rättade eller raderade. Eftersom LunaVerta inte själv samlar in personuppgifter finns det oftast inget att lämna ut. Du kan också klaga hos Integritetsskyddsmyndigheten (IMY).</p>
     <h2>Kontakt</h2>
     <p>Frågor om integritet eller LunaVerta: <a href="mailto:lee@midttech.com">lee@midttech.com</a>. Webbplats: <a href="https://midttech.com/" target="_blank" rel="noopener">midttech.com</a></p>
+</div>
     </div>
     <div data-lang="no" hidden lang="no">
-    <h1>Personvern</h1>
-    <p class="muted">Sist oppdatert 31. oktober 2026</p>
+<div class="prose-head"><h1>Personvern</h1><p class="muted">Sist oppdatert 31. oktober 2026</p></div>
+<div class="prose-body">
     <p>LunaVerta er laget slik at filene dine blir hos deg. Her kan du lese hva det betyr i praksis.</p>
     <h2>Hvem står bak LunaVerta</h2>
     <p>LunaVerta er laget og drives av Midt-Tech, som er behandlingsansvarlig for dette nettstedet.</p>
@@ -136,10 +129,11 @@
     <p>Etter EUs personvernforordning (GDPR) kan du spørre hvilke personopplysninger vi har om deg, og få dem rettet eller slettet. Siden LunaVerta ikke selv samler inn personopplysninger, er det som regel ingenting å utlevere. Du kan også klage til Datatilsynet.</p>
     <h2>Kontakt</h2>
     <p>Spørsmål om personvern eller LunaVerta: <a href="mailto:lee@midttech.com">lee@midttech.com</a>. Nettsted: <a href="https://midttech.com/" target="_blank" rel="noopener">midttech.com</a></p>
+</div>
     </div>
     <div data-lang="de" hidden lang="de">
-    <h1>Datenschutz</h1>
-    <p class="muted">Zuletzt aktualisiert am 31. Oktober 2026</p>
+<div class="prose-head"><h1>Datenschutz</h1><p class="muted">Zuletzt aktualisiert am 31. Oktober 2026</p></div>
+<div class="prose-body">
     <p>LunaVerta ist so gebaut, dass deine Dateien bei dir bleiben. Hier erfährst du, was das in der Praxis bedeutet.</p>
     <h2>Wer steht hinter LunaVerta</h2>
     <p>LunaVerta wird von Midt-Tech entwickelt und betrieben. Midt-Tech ist der Verantwortliche für diese Website.</p>
@@ -163,10 +157,11 @@
     <p>Nach der EU-Datenschutz-Grundverordnung (DSGVO) kannst du erfragen, welche personenbezogenen Daten wir über dich haben, und sie berichtigen oder löschen lassen. Da LunaVerta selbst keine personenbezogenen Daten erhebt, gibt es in der Regel nichts herauszugeben. Du kannst dich außerdem bei einer Datenschutzaufsichtsbehörde beschweren.</p>
     <h2>Kontakt</h2>
     <p>Fragen zum Datenschutz oder zu LunaVerta: <a href="mailto:lee@midttech.com">lee@midttech.com</a>. Website: <a href="https://midttech.com/" target="_blank" rel="noopener">midttech.com</a></p>
+</div>
     </div>
     <div data-lang="es" hidden lang="es">
-    <h1>Privacidad</h1>
-    <p class="muted">Última actualización: 4 de noviembre de 2026</p>
+<div class="prose-head"><h1>Privacidad</h1><p class="muted">Última actualización: 4 de noviembre de 2026</p></div>
+<div class="prose-body">
     <p>LunaVerta está hecho para que tus archivos se queden contigo. Esta página explica qué significa eso en la práctica.</p>
     <h2>Quién está detrás de LunaVerta</h2>
     <p>LunaVerta lo desarrolla y gestiona Midt-Tech, que es el responsable del tratamiento de este sitio web.</p>
@@ -190,10 +185,11 @@
     <p>Según el Reglamento General de Protección de Datos de la UE (RGPD), puedes preguntar qué datos personales tenemos sobre ti y pedir que se corrijan o se borren. Como LunaVerta no recoge datos personales, normalmente no hay nada que entregar. También puedes presentar una reclamación ante la autoridad de protección de datos de tu país, en España la AEPD.</p>
     <h2>Contacto</h2>
     <p>Preguntas sobre privacidad o sobre LunaVerta: <a href="mailto:lee@midttech.com">lee@midttech.com</a>. Web: <a href="https://midttech.com/" target="_blank" rel="noopener">midttech.com</a></p>
+</div>
     </div>
     <div data-lang="fr" hidden lang="fr">
-    <h1>Confidentialité</h1>
-    <p class="muted">Dernière mise à jour le 4 novembre 2026</p>
+<div class="prose-head"><h1>Confidentialité</h1><p class="muted">Dernière mise à jour le 4 novembre 2026</p></div>
+<div class="prose-body">
     <p>LunaVerta est conçu pour que vos fichiers restent chez vous. Cette page explique ce que cela veut dire concrètement.</p>
     <h2>Qui est derrière LunaVerta</h2>
     <p>LunaVerta est développé et exploité par Midt-Tech, responsable du traitement pour ce site web.</p>
@@ -217,14 +213,10 @@
     <p>En vertu du Règlement général sur la protection des données (RGPD), vous pouvez demander quelles données personnelles nous détenons sur vous et les faire corriger ou supprimer. Comme LunaVerta ne collecte lui-même aucune donnée personnelle, il n'y a généralement rien à communiquer. Vous pouvez aussi déposer une réclamation auprès de l'autorité de protection des données de votre pays, en France la CNIL.</p>
     <h2>Contact</h2>
     <p>Questions sur la confidentialité ou sur LunaVerta : <a href="mailto:lee@midttech.com">lee@midttech.com</a>. Site web : <a href="https://midttech.com/" target="_blank" rel="noopener">midttech.com</a></p>
+</div>
     </div>
   </main>
-  <footer>
-    <a class="maker" href="https://midttech.com/" target="_blank" rel="noopener"><span class="maker-by" data-i18n="maker.by">A product by</span> <b>Midt-Tech</b> <span class="maker-where" data-i18n="maker.where">Aarhus, Denmark</span> <span class="maker-go" aria-hidden="true">↗</span></a>
-    <span class="foot-promise" data-i18n="foot.promise">No cookies · no account · no ads</span>
-    <span>LunaVerta · <span data-i18n="foot.tag">Free, private file conversion</span> · CVR 34256276</span>
-    <nav aria-label="Site"><a href="/" data-i18n="nav.converter">Converter</a><a href="mailto:lee@midttech.com?subject=LunaVerta" data-report data-i18n="report.link">Report a problem</a><a href="mailto:lee@midttech.com?subject=LunaVerta%20feedback" data-i18n="feedback.link">How do you use LunaVerta?</a><a href="/guide/" data-i18n="nav.guides">Guides</a><a href="/business/" data-i18n="nav.business">For business</a><a href="/no-upload.html" data-i18n="nav.noUpload">Why nothing is uploaded</a><a href="/privacy.html" data-i18n="nav.privacy">Privacy</a><a href="/licenses.html" data-i18n="nav.licenses">Open-source licenses</a><a href="https://github.com/MidtTech/lunaverta" rel="noopener" data-i18n="nav.source">Source code</a></nav>
-  </footer>
+{{FOOTER}}
 </div>
 <script src="assets/strings.min.js?v=9bf16f21ab"></script>
 <script src="assets/strings-sv.min.js?v=9bf16f21ab"></script>

@@ -20,8 +20,7 @@ export default {
     aboutText: 'LunaVerta er et gratis verktøy for filkonvertering og PDF-redigering som kjører helt i nettleseren. Filene behandles på brukerens egen enhet og lastes aldri opp til en server. Det fungerer uten nett etter første besøk, krever ingen konto, setter ingen informasjonskapsler og viser ingen reklame. LunaVerta er laget i Danmark av Midt-Tech.',
     facts: [['Pris', 'Gratis'], ['Opplasting', 'Ingen: filene blir på enheten din'], ['Konto', 'Ikke nødvendig'], ['Fungerer uten nett', 'Ja, etter første besøk'], ['Språk', 'Norsk, dansk, engelsk, svensk, tysk, spansk og fransk'], ['Kildekode', 'Åpen kildekode (AGPL-3.0), på GitHub'], ['Laget av', 'Midt-Tech, Aarhus, Danmark (CVR 34256276)']]
   },
-  groups: { pdf: 'PDF', image: 'Bilder', data: 'Dokumenter og data', media: 'Video og lyd' },
-  popular: { 'edit-pdf': 'Rett tekst direkte', 'redact-pdf': 'Fjern tekst for godt', 'merge-pdf': 'Slå sammen flere filer', 'compress-pdf': 'Mindre fil til e-post', 'heic-to-jpg': 'Bilder fra iPhone', 'pdf-to-jpg': 'Hver side som et bilde' },
+  groups: { edit: 'Rediger og fyll ut', join: 'Slå sammen, del og komprimer', safe: 'Fjern og beskytt', docs: 'Konverter dokumenter', media: 'Bilder, video og lyd' },
   tools: {
     'heic-to-jpg': { slug: 'heic-til-jpg', name: 'HEIC til JPG', title: 'HEIC til JPG · Gratis, privat, uten opplasting', desc: 'Konverter HEIC-bilder fra iPhone til JPG i nettleseren. Gratis, raskt og privat: bildene dine lastes aldri opp. Fungerer med mange bilder på én gang.',
       h1: 'Konverter HEIC til JPG', lead: 'Gjør iPhone-bilder (HEIC) om til JPG som kan åpnes overalt. Konverteringen skjer på din egen enhet, så bildene dine lastes aldri opp.',

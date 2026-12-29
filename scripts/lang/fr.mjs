@@ -74,20 +74,7 @@ export default {
    ]
   ]
  },
- "groups": {
-  "pdf": "PDF",
-  "image": "Images",
-  "data": "Documents et données",
-  "media": "Vidéo et audio"
- },
- "popular": {
-  "edit-pdf": "Corriger le texte directement",
-  "redact-pdf": "Supprimer du texte pour de bon",
-  "merge-pdf": "Fusionner plusieurs fichiers",
-  "compress-pdf": "Fichier plus léger pour l'e-mail",
-  "heic-to-jpg": "Photos d'iPhone",
-  "pdf-to-jpg": "Chaque page en image"
- },
+ groups: { edit: 'Modifier et remplir', join: 'Fusionner, diviser et compresser', safe: 'Supprimer et protéger', docs: 'Convertir des documents', media: 'Images, vidéo et audio' },
  "tools": {
   "heic-to-jpg": {
    "slug": "heic-en-jpg",

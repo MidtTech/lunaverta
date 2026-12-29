@@ -10,7 +10,7 @@ import vm from 'node:vm';
 import { SITE, COMPANY, HOME, LABELS, TOOLS, KINDS, TOOL_TARGETS } from './site-content.mjs';
 import { GUIDES, GUIDE_INDEX } from './guides.mjs';
 import { LOCAL } from './guides-local.mjs';
-import { icon } from './icons.mjs';
+import { demoSection } from './demo.mjs';
 import { KEYWORDS } from './tool-keywords.mjs';
 import { BUSINESS } from './business.mjs';
 import { GUIDE_TEXT, GUIDE_INDEX_EXTRA } from './guides-extra.mjs';
@@ -63,72 +63,65 @@ function fillTexts(html, lang) {
 }
 
 // ---------- sections ----------
-const chip = (lang, x) => TOOL_TARGETS.includes(x) ? `<span class="fmt tool">${esc(t(lang, 'tgt.' + x))}</span>` : `<span class="fmt">${esc(x.toUpperCase())}</span>`;
-const refGrid = lang => Object.entries(KINDS).map(([id, k]) => `<div class="kind" style="--k:var(${k.color})"><h3>${esc(t(lang, 'kind.' + id))}</h3>
-  <p class="note">${esc(t(lang, 'note.' + id))}</p>
-  <div class="kind-row"><span class="kind-lbl">${esc(t(lang, 'ref.from'))}</span><span class="fmts from">${k.exts.map(e => `<span class="fmt">${esc(e.toUpperCase())}</span>`).join('')}</span></div>
-  <div class="kind-row"><span class="kind-lbl">${esc(t(lang, 'ref.to'))}</span><span class="fmts to">${k.targets.map(x => chip(lang, x)).join('')}</span></div></div>`).join('');
+// What converts to what, as a plain list. app.js writes the same list again when the language is switched in place.
+const refGrid = lang => Object.entries(KINDS).map(([id, k]) => `<div class="kind"><h3>${esc(t(lang, 'kind.' + id))}</h3>
+  <dl><div><dt>${esc(t(lang, 'ref.from'))}</dt><dd>${k.exts.map(e => esc(e.toUpperCase())).join(', ')}</dd></div><div><dt>${esc(t(lang, 'ref.to'))}</dt><dd>${k.targets.map(x => esc(TOOL_TARGETS.includes(x) ? t(lang, 'tgt.' + x) : x.toUpperCase())).join(', ')}</dd></div></dl>
+  <p class="note">${esc(t(lang, 'note.' + id))}</p></div>`).join('');
 
 const GENERAL_FAQ = [1, 2, 3, 4, 5, 9, 10, 6, 8]; // 7 (no MP4 / .doc) now lives in the format notes
 function faqSection(lang, toolFaq, toolName) {
   const items = [...(toolFaq || []).map(([q, a]) => ({ q, a })), ...GENERAL_FAQ.filter(i => !toolFaq || [1, 2, 5, 9, 10].includes(i)).map(i => ({ q: t(lang, 'faq.q' + i), a: t(lang, 'faq.a' + i), key: i }))];
-  const html = `  <section class="faq" aria-labelledby="h-faq">
+  const html = `  <section class="faq two" aria-labelledby="h-faq">
     <h2 id="h-faq">${esc(toolName ? LABELS[lang].faqTool.replace('{name}', toolName) : t(lang, 'faq.h'))}</h2>
     <div class="faq-list">
-${items.map((it, i) => `      <details${toolFaq && i === 0 ? ' open' : ''}><summary${it.key ? ` data-i18n="faq.q${it.key}"` : ''}>${esc(it.q)}</summary><p${it.key ? ` data-i18n-html="faq.a${it.key}"` : ''}>${it.key ? it.a : esc(it.a)}</p></details>`).join('\n')}
+${items.map((it, i) => `      <details${i === 0 ? ' open' : ''}><summary${it.key ? ` data-i18n="faq.q${it.key}"` : ''}>${esc(it.q)}</summary><p${it.key ? ` data-i18n-html="faq.a${it.key}"` : ''}>${it.key ? it.a : esc(it.a)}</p></details>`).join('\n')}
     </div>
   </section>`;
   return { html, items };
 }
-// All tools, grouped by what they work on, so the list can be scanned.
+// All tools, grouped by the job they do, most used first, so the list can be scanned.
 const TOOL_GROUPS = [
-  ['pdf', '--c-doc', { en: 'PDF', da: 'PDF' }, ['edit-pdf', 'merge-pdf', 'compress-pdf', 'sign-pdf', 'split-pdf', 'redact-pdf', 'pdf-to-word', 'protect-pdf', 'fill-pdf-form', 'flatten-pdf', 'make-fillable-pdf', 'remove-prices', 'alternate-merge-pdf', 'extract-pages', 'delete-pages', 'remove-blank-pages', 'rotate-pdf', 'crop-pdf', 'greyscale-pdf', 'page-numbers', 'pdf-booklet', 'watermark-pdf', 'pdf-header-footer', 'unlock-pdf', 'repair-pdf', 'ocr', 'clean-pdf', 'edit-pdf-metadata', 'compare-pdf', 'pdf-to-excel', 'pdf-to-jpg', 'pdf-to-png', 'extract-images-from-pdf', 'pdf-to-text']],
-  ['image', '--c-image', { en: 'Images', da: 'Billeder' }, ['heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'images-to-pdf', 'scan-to-pdf', 'png-to-jpg', 'webp-to-jpg', 'remove-photo-location', 'qr-code-generator']],
-  ['data', '--c-data', { en: 'Documents and data', da: 'Dokumenter og data' }, ['word-to-pdf', 'powerpoint-to-pdf', 'publisher-to-pdf', 'excel-to-pdf', 'excel-to-csv', 'csv-to-excel']],
-  ['media', '--c-video', { en: 'Video and audio', da: 'Video og lyd' }, ['compress-video', 'video-to-gif', 'video-to-mp3']]
+  ['edit', { en: 'Edit and fill in', da: 'Ret og udfyld' }, ['edit-pdf', 'sign-pdf', 'fill-pdf-form', 'make-fillable-pdf', 'ocr', 'compare-pdf', 'page-numbers', 'pdf-header-footer', 'watermark-pdf', 'edit-pdf-metadata']],
+  ['join', { en: 'Merge, split and compress', da: 'Saml, del og komprimér' }, ['merge-pdf', 'compress-pdf', 'split-pdf', 'extract-pages', 'delete-pages', 'remove-blank-pages', 'rotate-pdf', 'alternate-merge-pdf', 'pdf-booklet', 'crop-pdf', 'greyscale-pdf']],
+  ['safe', { en: 'Remove and protect', da: 'Fjern og beskyt' }, ['redact-pdf', 'remove-prices', 'clean-pdf', 'remove-photo-location', 'protect-pdf', 'unlock-pdf', 'flatten-pdf', 'repair-pdf']],
+  ['docs', { en: 'Convert documents', da: 'Konvertér dokumenter' }, ['pdf-to-excel', 'pdf-to-word', 'pdf-to-jpg', 'word-to-pdf', 'excel-to-pdf', 'pdf-to-png', 'pdf-to-text', 'extract-images-from-pdf', 'powerpoint-to-pdf', 'publisher-to-pdf', 'excel-to-csv', 'csv-to-excel']],
+  ['media', { en: 'Images, video and audio', da: 'Billeder, video og lyd' }, ['heic-to-jpg', 'images-to-pdf', 'compress-image', 'scan-to-pdf', 'resize-image', 'crop-image', 'png-to-jpg', 'webp-to-jpg', 'qr-code-generator', 'compress-video', 'video-to-gif', 'video-to-mp3']]
 ];
+{ const listed = TOOL_GROUPS.flatMap(g => g[2]), missing = TOOLS.filter(tl => !listed.includes(tl.id)); if (missing.length || listed.length !== TOOLS.length) throw new Error('Tool groups: put every tool in exactly one group. ' + missing.map(x => x.id)); }
+const FOLD = 5; // on a phone each group shows this many tools and a "Show all" button
 function toolsSection(lang, currentId) {
-  const L = LABELS[lang];
-  const grouped = new Set(TOOL_GROUPS.flatMap(g => g[3]));
-  const rest = TOOLS.filter(tl => !grouped.has(tl.id)).map(tl => tl.id);
-  const FOLD = 8; // on a phone, long groups show this many tools and a "Show all" button
   const words = tl => [tl[lang].name, tl[lang].h1, tl[lang].desc, tl.en.name, KEYWORDS[tl.id] || ''].join(' ');
-  const group = ([key, col, name, ids]) => { const fold = ids.length > FOLD && !ids.slice(FOLD).includes(currentId); return `      <section class="tg tg-${key}${fold ? ' folded' : ''}" style="--k:var(${col})">
-        <h3>${esc(name[lang] || extra(lang).groups[key])} <small>${ids.length}</small></h3>
+  const group = ([key, name, ids]) => { const fold = !ids.slice(FOLD).includes(currentId); return `      <section class="tg${fold ? ' folded' : ''}" data-g="${key}">
+        <h3>${esc(name[lang] || extra(lang).groups[key])}</h3>
         <ul class="tool-grid">
-${ids.map(id => TOOLS.find(x => x.id === id)).filter(Boolean).map(tl => `          <li data-k="${esc(words(tl))}"><a href="${path(lang, tl.slug[lang])}"${tl.id === currentId ? ' aria-current="page"' : ''}>${icon(tl.id)}<span>${esc(tl[lang].name)}</span></a></li>`).join('\n')}
+${ids.map(id => TOOLS.find(x => x.id === id)).map(tl => `          <li data-k="${esc(words(tl))}"><a href="${path(lang, tl.slug[lang])}" data-t="${tl.id}" data-p="${tl.preset || ''}"${tl.mode ? ` data-m="${tl.mode}"` : ''}${tl.id === currentId ? ' aria-current="page"' : ''}>${esc(tl[lang].name)}</a></li>`).join('\n')}
         </ul>${fold ? `
         <button type="button" class="tg-more" aria-expanded="false">${esc(t(lang, 'tools.more').replace('{n}', ids.length))}</button>` : ''}
       </section>`; };
-  const g = TOOL_GROUPS.map(x => x[0] === 'pdf' && rest.length ? [x[0], x[1], x[2], [...x[3], ...rest]] : x);
   return `  <nav class="tools" aria-labelledby="h-tools">
-    <h2 id="h-tools">${esc(L.tools)}</h2>
-    <div class="tool-find" role="search" aria-labelledby="h-tools">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" id="toolFind" autocomplete="off" spellcheck="false" placeholder="${esc(t(lang, 'tools.find'))}" aria-label="${esc(t(lang, 'tools.find'))}" data-i18n-attr="placeholder:tools.find;aria-label:tools.find">
+    <div class="tools-head">
+      <h2 id="h-tools">${esc(t(lang, 'tools.count', { n: TOOLS.length }))}</h2>
+      <div class="tool-find" role="search" aria-labelledby="h-tools">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input type="search" id="toolFind" autocomplete="off" spellcheck="false" placeholder="${esc(t(lang, 'tools.find'))}" aria-label="${esc(t(lang, 'tools.find'))}" data-i18n-attr="placeholder:tools.find;aria-label:tools.find">
+      </div>
+      <div class="tools-recent" id="recent" hidden><h3 data-i18n="tools.recent">${esc(t(lang, 'tools.recent'))}</h3><ul></ul></div>
     </div>
     <p class="tool-none" id="toolNone" hidden data-i18n="tools.none">${esc(t(lang, 'tools.none'))}</p>
     <div class="tool-groups">
-${group(g[0])}
-${group(g[1])}
-      <div class="tg-stack">
-${group(g[2])}
-${group(g[3])}
-      </div>
+${TOOL_GROUPS.map(group).join('\n')}
     </div>
   </nav>`;
 }
 function aboutSection(lang) {
   const L = LABELS[lang];
   const last = L.facts.length - 1; // the last fact is who made it, linked to their site; the one before is the source code, linked to GitHub
-  return `  <section class="about" aria-labelledby="h-about">
-    <div class="about-text">
-      <h2 id="h-about">${esc(L.about)}</h2>
-      <p>${esc(L.aboutText)}</p>
-    </div>
+  return `  <section class="about two" aria-labelledby="h-about">
+    <h2 id="h-about">${esc(L.about)}</h2>
+    <div><p>${esc(L.aboutText)}</p>
     <dl class="facts">
 ${L.facts.map(([k, v], i) => `      <div><dt>${esc(k)}</dt><dd>${i === last ? `<a href="${COMPANY.url}" target="_blank" rel="noopener">${esc(v)}</a>` : i === last - 1 ? `<a href="https://github.com/MidtTech/lunaverta" rel="noopener">${esc(v)}</a>` : esc(v)}</dd></div>`).join('\n')}
-    </dl>
+    </dl></div>
   </section>`;
 }
 // Short how-to videos (English voice, subtitles in every language), shown on their tool pages.
@@ -144,9 +137,10 @@ function videoFigure(lang, key, caption) {
     .map((L, i) => `<track kind="subtitles" srclang="${L}" label="${META[L].name}" src="/videos/${key}.${L}.vtt${vv(`${key}.${L}.vtt`)}"${i === 0 ? ' default' : ''}>`).join('');
   return `<figure class="howto-video"><video controls playsinline preload="none" width="1280" height="720" poster="/videos/${key}-${vl}.jpg${vv(`${key}-${vl}.jpg`)}"><source src="/videos/${key}-${vl}.mp4${vv(`${key}-${vl}.mp4`)}" type="video/mp4">${tracks}</video>${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`;
 }
+// How to use the tool: the sheet of paper beside the file picker.
 function howtoSection(lang, tool) {
   const d = tool[lang], key = VIDEO_FOR[tool.id];
-  return `  <section class="howto" aria-labelledby="h-howto">
+  return `      <section class="howto" aria-labelledby="h-howto">
     <h2 id="h-howto">${esc(LABELS[lang].howto.replace('{name}', d.name))}</h2>
     ${key ? videoFigure(lang, key, t(lang, 'howto.caption')) : ''}
     <ol>
@@ -155,38 +149,33 @@ ${d.steps.map(s => `      <li>${esc(s)}</li>`).join('\n')}
   </section>`;
 }
 
-// The six tools most people come for, as big shortcuts on the front page.
+// Tools with a made-up file to try them on
 const SAMPLE = { 'redact-pdf': 'pay', 'remove-prices': 'quote', 'edit-pdf': 'quote', 'sign-pdf': 'quote', 'pdf-to-excel': 'quote', 'pdf-to-word': 'quote', 'protect-pdf': 'quote', 'clean-pdf': 'quote', 'watermark-pdf': 'quote', 'page-numbers': 'quote', 'pdf-header-footer': 'quote', 'greyscale-pdf': 'quote' };
-const POPULAR = [
-  ['edit-pdf', 'PDF', '--c-doc', { en: 'Fix text directly', da: 'Ret tekst direkte' }],
-  ['redact-pdf', '■■', '--ink', { en: 'Remove text for good', da: 'Fjern tekst permanent' }],
-  ['merge-pdf', '+', '--c-doc', { en: 'Join several files', da: 'Saml flere filer' }],
-  ['compress-pdf', '↓', '--c-audio', { en: 'Smaller file for e-mail', da: 'Mindre fil til mail' }],
-  ['heic-to-jpg', 'JPG', '--c-image', { en: 'Photos from iPhone', da: 'Billeder fra iPhone' }],
-  ['pdf-to-jpg', 'IMG', '--c-image', { en: 'Every page as a picture', da: 'Hver side som billede' }]
-];
-function popularSection(lang) {
-  return `  <div class="top-find" role="search" aria-label="${esc(t(lang, 'tools.find'))}" data-i18n-attr="aria-label:tools.find">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input type="search" id="topFind" autocomplete="off" spellcheck="false" placeholder="${esc(t(lang, 'tools.find'))}" aria-label="${esc(t(lang, 'tools.find'))}" aria-controls="topHits" data-i18n-attr="placeholder:tools.find;aria-label:tools.find">
-    <ul class="top-hits" id="topHits" hidden></ul>
-  </div>
-  <nav class="pop" aria-labelledby="h-pop">
-    <h2 id="h-pop"><span data-i18n="pop.h">${esc(t(lang, 'pop.h'))}</span> <small data-i18n="pop.sub">${esc(t(lang, 'pop.sub'))}</small><span class="pop-links"><button type="button" class="pop-watch" data-howto="${lang}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z"/></svg>${esc(t(lang, 'howto.watch'))}</button><a class="pop-all" href="#h-tools">${esc(t(lang, 'pop.all', { n: TOOLS.length }))} ↓</a></span></h2>
-    <ul class="pop-grid">
-${POPULAR.map(([id, ico, col, line]) => { const tl = TOOLS.find(x => x.id === id); return `      <li><a href="${path(lang, tl.slug[lang])}"><span class="pop-ico" style="--k:var(${col})" aria-hidden="true">${icon(id, 'pi')}</span><b>${esc(tl[lang].name)}</b><span>${esc(line[lang] || extra(lang).popular[id])}</span></a></li>`; }).join('\n')}
-    </ul>
-  </nav>`;
-}
 
-const RECIPE_IDS = [['photos-pdf', 'images-to-pdf', '--c-image'], ['share-photos', 'remove-photo-location', '--c-image'], ['pdf-send', 'clean-pdf', '--c-doc'], ['scan-search', 'ocr', '--c-doc'], ['docs-one-pdf', 'merge-pdf', '--c-doc']];
+const RECIPE_IDS = ['photos-pdf', 'share-photos', 'pdf-send', 'scan-search', 'docs-one-pdf'];
 function recipesSection(lang) {
-  return `\n  <section class="recipes" aria-labelledby="h-rec">
-    <h2 id="h-rec"><span data-i18n="recipe.h">${esc(t(lang, 'recipe.h'))}</span> <small data-i18n="recipe.sub">${esc(t(lang, 'recipe.sub'))}</small></h2>
-    <ul class="rec-grid">
-${RECIPE_IDS.map(([id, ico, col]) => `      <li><button type="button" data-recipe="${id}"><span class="pop-ico" style="--k:var(${col})" aria-hidden="true">${icon(ico, 'pi')}</span><b data-i18n="recipe.${id}.t">${esc(t(lang, 'recipe.' + id + '.t'))}</b><span data-i18n="recipe.${id}.d">${esc(t(lang, 'recipe.' + id + '.d'))}</span><span class="rec-go" aria-hidden="true"><span data-i18n="recipe.start">${esc(t(lang, 'recipe.start'))}</span> →</span></button></li>`).join('\n')}
+  return `  <section class="rows" aria-labelledby="h-rec">
+    <h2 id="h-rec" data-i18n="recipe.h">${esc(t(lang, 'recipe.h'))}</h2>
+    <ul>
+${RECIPE_IDS.map(id => `      <li><h3 data-i18n="recipe.${id}.t">${esc(t(lang, 'recipe.' + id + '.t'))}</h3><p data-i18n="recipe.${id}.d">${esc(t(lang, 'recipe.' + id + '.d'))}</p><button type="button" class="go" data-recipe="${id}" data-i18n="btn.choose">${esc(t(lang, 'btn.choose'))}</button></li>`).join('\n')}
     </ul>
   </section>`;
+}
+// For companies: LunaVerta for everyone at work, and Midt-Tech for the rest
+function companySection(lang) {
+  return `  <section class="rows" aria-label="${esc(t(lang, 'nav.business'))}" data-i18n-attr="aria-label:nav.business">
+    <ul>
+      <li><h3 data-i18n="biz.h">${esc(t(lang, 'biz.h'))}</h3><p data-i18n="biz.p">${esc(t(lang, 'biz.p'))}</p><a class="go" href="${path(lang, BUSINESS[lang].slug)}" data-i18n="biz.go">${esc(t(lang, 'biz.go'))}</a></li>
+      <li><h3 data-i18n="mt.h">${esc(t(lang, 'mt.h'))}</h3><p data-i18n="mt.p">${esc(t(lang, 'mt.p'))}</p><a class="go" href="https://midttech.com/" target="_blank" rel="noopener" data-i18n="mt.go">${esc(t(lang, 'mt.go'))}</a></li>
+    </ul>
+  </section>`;
+}
+function formatsSection(lang) {
+  const n = new Set(Object.values(KINDS).flatMap(k => k.exts)).size, m = new Set(Object.values(KINDS).flatMap(k => k.targets)).size;
+  return `  <details class="ref" id="refBox">
+    <summary><h2 id="h-ref" data-i18n="ref.h">${esc(t(lang, 'ref.h'))}</h2><span class="ref-sum">${esc(t(lang, 'ref.sum', { n, m }))}</span><span class="go"><span class="ref-more" data-i18n="ref.more">${esc(t(lang, 'ref.more'))}</span><span class="ref-less" data-i18n="ref.less">${esc(t(lang, 'ref.less'))}</span></span></summary>
+    <div class="ref-grid" id="refGrid">${refGrid(lang)}</div>
+  </details>`;
 }
 
 // ---------- structured data ----------
@@ -220,29 +209,24 @@ function jsonLd(lang, page, faqItems) {
 // ---------- pages ----------
 const template = readFileSync('src/template.html', 'utf8');
 // The language menu: real links to the same page in each language
-function langMenu(lang, page) {
-  return `<details class="lang-menu"><summary><span class="sr-only" data-i18n="lang.label">Language</span> <span lang="${lang}">${lang.toUpperCase()}</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></summary>
-          <ul>${LANGS.map(L => `<li><a href="${new URL(page.alts[L]).pathname}" hreflang="${L}" lang="${L}" data-set-lang="${L}"${L === lang ? ' aria-current="true"' : ''}><b>${L.toUpperCase()}</b>${esc(META[L].name)}</a></li>`).join('')}</ul></details>`;
-}
+const langMenuHtml = (lang, langs, href) => `<details class="pop lang-menu"><summary><span class="sr-only" data-i18n="lang.label">${esc(t(lang, 'lang.label'))}</span> <span lang="${lang}">${esc(META[lang].name)}</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></summary>
+          <ul>${langs.map(L => `<li><a href="${href(L)}" hreflang="${L}" lang="${L}" data-set-lang="${L}"${L === lang ? ' aria-current="true"' : ''}>${esc(META[L].name)}</a></li>`).join('')}</ul></details>`;
+const langMenu = (lang, page) => langMenuHtml(lang, LANGS, L => new URL(page.alts[L]).pathname);
 function render(lang, page) {
   const faq = faqSection(lang, page.tool && page.tool[lang].faq, page.tool && page.tool[lang].name);
   const L = LABELS[lang];
-  const hero = page.tool
-    ? `  <section class="hero" aria-labelledby="h-page">
-    <div class="hero-top"><nav class="crumbs" aria-label="Breadcrumb"><a href="${path(lang)}">${esc(L.home)}</a> <span aria-hidden="true">›</span> <span aria-current="page">${esc(page.tool[lang].name)}</span></nav><button type="button" class="copy-link" id="copyLink" data-i18n="link.copy">${esc(t(lang, 'link.copy'))}</button></div>
-    <h1 id="h-page">${esc(page.tool[lang].h1)}</h1>
-    <p class="lead">${esc(page.tool[lang].lead)}</p>
-  </section>`
-    : `  <section class="hero" aria-labelledby="h-page">
-    <h1 id="h-page">${esc(HOME[lang].h1)}</h1>
-    <p class="lead">${esc(HOME[lang].lead)}</p>
-  </section>`;
+  const crumbs = page.tool ? `        <div class="hero-top"><nav class="crumbs" aria-label="Breadcrumb"><a href="${path(lang)}">${esc(L.home)}</a> <span aria-hidden="true">›</span> <span aria-current="page">${esc(page.tool[lang].name)}</span></nav><button type="button" class="linkish" id="copyLink" data-i18n="link.copy">${esc(t(lang, 'link.copy'))}</button></div>\n` : '';
+  const text = page.tool ? page.tool[lang] : HOME[lang];
+  const hero = `${crumbs}        <h1 id="h-page">${esc(text.h1)}</h1>
+        <p class="lead">${esc(text.lead)}</p>`;
   const preset = page.tool ? page.tool.preset : '';
-  const dock = !page.tool ? ''
-    : `<p class="dock-sub">${preset === 'merge' ? L.dockMerge : preset === 'compare' ? L.dockCompare : (preset === 'edit' || preset === 'redact' || preset === 'prices') ? L.dockEdit : L.dockDo[preset] ? L.dockAct.replace('{d}', esc(L.dockDo[preset])) : L.dock.replace('{t}', esc(label(lang, preset === 'docx' ? 'Word' : preset)))}</p>`;
+  // What happens to the files, on a tool page. "Choose files or drop them" is already on the button beside it, except where the number of files matters.
+  const dock = !page.tool ? `        <p class="hero-note" data-i18n="hero.note">${esc(t(lang, 'hero.note'))}</p>`
+    : `        <p class="hero-note">${preset === 'merge' ? L.dockMerge : preset === 'compare' ? L.dockCompare : ((preset === 'edit' || preset === 'redact' || preset === 'prices') ? L.dockEdit : L.dockDo[preset] ? L.dockAct.replace('{d}', esc(L.dockDo[preset])) : L.dock.replace('{t}', esc({ docx: 'Word', xlsx: 'Excel' }[preset] || label(lang, preset)))).replace(/^<strong>.*?<\/strong>\s*/, '')}</p>`;
   // A made-up file to try the tool with, for visitors who don't have a PDF at hand
   const sk = page.tool ? SAMPLE[page.tool.id] : 'quote', sf = sk && (lang === 'da' ? { quote: 'tilbud.pdf', pay: 'loenseddel.pdf' } : { quote: 'quote-en.pdf', pay: 'payslip-en.pdf' })[sk];
-  const sample = sf ? `\n          <p class="dock-sample"><button type="button" class="linkish" data-sample="/samples/${sf}" data-i18n="sample.try">${esc(t(lang, 'sample.try'))}</button></p>` : '';
+  const links = `\n        <p class="hero-links">${sf ? `<button type="button" class="linkish" data-sample="/samples/${sf}" data-i18n="sample.try">${esc(t(lang, 'sample.try'))}</button>` : ''}${page.tool ? '' : `<button type="button" class="linkish" data-howto="${lang}" data-i18n="howto.watch">${esc(t(lang, 'howto.watch'))}</button>`}<button type="button" class="linkish" id="optPre" hidden aria-expanded="false" aria-controls="options" data-i18n="opt.toggle">${esc(t(lang, 'opt.toggle'))}</button></p>`;
+  const tools = toolsSection(lang, page.tool && page.tool.id);
   const vals = {
     LANG: lang, TITLE: esc(page.title), DESC: esc(page.desc), CANONICAL: page.url, HOME: path(lang),
     ALTERNATES: [...LANGS.map(L => `<link rel="alternate" hreflang="${L}" href="${page.alts[L]}">`), `<link rel="alternate" hreflang="x-default" href="${page.alts.en}">`].join('\n'),
@@ -250,12 +234,13 @@ function render(lang, page) {
     OG_LOCALE: META[lang].og, OG_LOCALE_ALT: LANGS.filter(L => L !== lang).map(L => META[L].og).join('">\n<meta property="og:locale:alternate" content="'),
     LANG_MENU: langMenu(lang, page), LANG_STRINGS: extra(lang) ? `\n<script src="/assets/strings-${lang}.js"></script>` : '',
     JSONLD: jsonLd(lang, page, faq.items).replace(/</g, '\\u003c'),
-    HERO: hero, PRESET: preset, MODE: (page.tool && page.tool.mode) || '', DOCK_HINT: dock + sample, REFGRID: refGrid(lang),
-    // the coffee button (MobilePay) on every page; the English text says it only works in Denmark
-    COFFEE: `    <button type="button" class="coffee" data-coffee><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3c0 1.2 1 1.4 1 2.6M12 3c0 1.2 1 1.4 1 2.6"/></svg><span data-i18n="coffee.btn">Buy us a coffee</span></button>\n`,
-    POPULAR: page.tool ? '' : popularSection(lang), RECIPES: page.tool ? '' : recipesSection(lang),
-    REFSUM: esc(t(lang, 'ref.sum', { n: new Set(Object.values(KINDS).flatMap(k => k.exts)).size, m: new Set(Object.values(KINDS).flatMap(k => k.targets)).size })),
-    HOWTO: page.tool ? howtoSection(lang, page.tool) : '', FAQ: faq.html, TOOLS: toolsSection(lang, page.tool && page.tool.id), ABOUT: aboutSection(lang),
+    HERO: hero, HERO_CLASS: page.tool ? 'hero-tool' : 'hero-home', HERO_SIDE: page.tool ? howtoSection(lang, page.tool) : `      ${demoSection(lang, path)}`, WORK_H: esc(page.tool ? page.tool[lang].name : t(lang, 'work.h')),
+    TOOL: page.tool ? page.tool.id : '', PRESET: preset, MODE: (page.tool && page.tool.mode) || '', DOCK_HINT: dock + links,
+    // the coffee link (MobilePay) on every page; the English text says it only works in Denmark
+    COFFEE: `<button type="button" class="linkish" data-coffee data-i18n="coffee.btn">${esc(t(lang, 'coffee.btn'))}</button>`,
+    // the front page shows the tools first; a tool page answers the questions about that tool first
+    SECTIONS: (page.tool ? [faq.html, tools, formatsSection(lang), aboutSection(lang), companySection(lang)] : [tools, recipesSection(lang), companySection(lang), faq.html, formatsSection(lang), aboutSection(lang)]).join('\n\n'),
+    TOOLS_URL: '#h-tools',
     GUIDES_URL: path(lang, GUIDE_INDEX[lang].slug), BUSINESS_URL: path(lang, BUSINESS[lang].slug), NOSCRIPT: esc(L.noscript), VERSION: '{{VERSION}}', BUILD_DATE: '{{BUILD_DATE}}'
   };
   let html = template.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vals ? vals[k] : m));
@@ -274,17 +259,15 @@ const GLANGS = Object.keys(GUIDE_INDEX); // every language with guides
 const toolUrl = (lang, id) => { const tl = TOOLS.find(x => x.id === id); return path(lang, tl.slug[lang]); };
 const gPath = (lang, slug) => path(lang, GUIDE_INDEX[lang].slug + (slug ? '/' + slug : ''));
 const headPart = template.slice(0, template.indexOf('<body>'));
-const headerPart = template.slice(template.indexOf('<div class="wrap">'), template.indexOf('</header>') + '</header>'.length)
-  .replace(/<nav class="head-nav"[\s\S]*?<\/nav>/, `<nav class="head-nav" aria-label="Sections"><a href="{{HOME}}#h-tools" data-i18n="nav.tools">All tools</a><a href="{{GUIDES}}">{{GUIDES_LABEL}}</a></nav>`);
+const headerPart = template.slice(template.indexOf('<div class="wrap">'), template.indexOf('</header>') + '</header>'.length);
 const footerPart = template.slice(template.indexOf('  <footer>'), template.indexOf('</footer>') + '</footer>'.length);
 function guideHtml(lang, g, main, ld, script = '', cls = 'guide') {
-  const alts = g.alts;
+  const alts = g.alts, has = GLANGS.filter(L => alts[L]); // a few guides only exist in one language
   const vals = {
-    LANG: lang, TITLE: esc(g.title), DESC: esc(g.desc), CANONICAL: SITE + g.path, HOME: path(lang), GUIDES: gPath(lang), GUIDES_LABEL: esc(GUIDE_INDEX[lang].guides),
-    ALTERNATES: [...GLANGS.map(L => `<link rel="alternate" hreflang="${L}" href="${SITE + alts[L]}">`), `<link rel="alternate" hreflang="x-default" href="${SITE + alts.en}">`].join('\n'),
-    OG_IMAGE: g.og ? ogFor(lang, g.og) : SITE + (lang === 'da' ? '/og-da.png' : '/og.png') + '?v=2', OG_LOCALE: META[lang].og, OG_LOCALE_ALT: GLANGS.filter(L => L !== lang).map(L => META[L].og).join('">\n<meta property="og:locale:alternate" content="'),
-    LANG_MENU: `<details class="lang-menu"><summary><span class="sr-only" data-i18n="lang.label">Language</span> <span lang="${lang}">${lang.toUpperCase()}</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></summary>
-          <ul>${GLANGS.map(L => `<li><a href="${alts[L]}" hreflang="${L}" lang="${L}" data-set-lang="${L}"${L === lang ? ' aria-current="true"' : ''}><b>${L.toUpperCase()}</b>${esc(META[L].name)}</a></li>`).join('')}</ul></details>`,
+    LANG: lang, TITLE: esc(g.title), DESC: esc(g.desc), CANONICAL: SITE + g.path, HOME: path(lang), TOOLS_URL: path(lang) + '#h-tools',
+    ALTERNATES: [...has.map(L => `<link rel="alternate" hreflang="${L}" href="${SITE + alts[L]}">`), `<link rel="alternate" hreflang="x-default" href="${SITE + (alts.en || alts[lang])}">`].join('\n'),
+    OG_IMAGE: g.og ? ogFor(lang, g.og) : SITE + (lang === 'da' ? '/og-da.png' : '/og.png') + '?v=2', OG_LOCALE: META[lang].og, OG_LOCALE_ALT: (has.length > 1 ? has : GLANGS).filter(L => L !== lang).map(L => META[L].og).join('">\n<meta property="og:locale:alternate" content="'),
+    LANG_MENU: langMenuHtml(lang, GLANGS, L => alts[L] || gPath(L)),
     JSONLD: JSON.stringify({ '@context': 'https://schema.org', '@graph': [org, ...ld] }).replace(/</g, '\\u003c'),
     COFFEE: '', GUIDES_URL: gPath(lang), BUSINESS_URL: path(lang, BUSINESS[lang].slug), VERSION: '{{VERSION}}', BUILD_DATE: '{{BUILD_DATE}}'
   };
@@ -302,13 +285,16 @@ for (const lang of GLANGS) {
     const tool = toolUrl(lang, g.tool), fill = x => x.replace(/\{t:([a-z-]+)\}/g, (m, id) => toolUrl(lang, id)).replace(/\{(tool|merge|compress)\}/g, (m, k) => (k === 'tool' ? tool : links[k]));
     const body = d.body.map(b => typeof b === 'string' ? `    <p>${fill(b)}</p>` : b.h ? `    <h2>${esc(b.h)}</h2>` : b.ol ? `    <ol>${b.ol.map(x => `<li>${fill(x)}</li>`).join('')}</ol>` : `    <ul>${b.ul.map(x => `<li>${fill(x)}</li>`).join('')}</ul>`).join('\n');
     const others = list.filter(o => o.g !== g).map(o => `<li><a href="${gPath(lang, o.d.slug)}">${esc(o.d.h1)}</a></li>`).join('');
-    const main = `${crumbs(`<a href="${gPath(lang)}">${esc(I.guides)}</a> <span aria-hidden="true">›</span> <span aria-current="page">${esc(d.h1)}</span>`)}
+    const main = `    <div class="prose-head">\n${crumbs(`<a href="${gPath(lang)}">${esc(I.guides)}</a> <span aria-hidden="true">›</span> <span aria-current="page">${esc(d.h1)}</span>`)}
     <h1>${esc(d.h1)}</h1>
     <p class="lead">${esc(d.lead)}</p>
+    </div>
+    <div class="prose-body">
 ${body}
     <p><a class="btn primary" href="${tool}">${esc(I.open)}${lang === 'fr' ? ' : ' : ': '}${esc(TOOLS.find(x => x.id === g.tool)[lang].name)}</a></p>
     <h2>${esc(I.all)}</h2>
-    <ul class="guide-more">${others}</ul>`;
+    <ul class="guide-more">${others}</ul>
+    </div>`;
     const steps = (d.body.find(b => b.ol) || { ol: [] }).ol.map((x, i) => ({ '@type': 'HowToStep', position: i + 1, text: x.replace(/<[^>]+>/g, '') }));
     const pg = { path: gPath(lang, d.slug), og: 'guide-' + d.slug, title: d.title, desc: d.desc, alts: Object.fromEntries(GLANGS.filter(alts).map(L => [L, alts(L)])) };
     const ld = [{ '@type': 'Article', headline: d.h1, description: d.desc, inLanguage: lang, dateModified: DAY, mainEntityOfPage: SITE + pg.path,
@@ -318,10 +304,13 @@ ${body}
     guidePages.push({ file: `docs${pg.path}index.html`, html: guideHtml(lang, pg, main, ld), url: SITE + pg.path, alts: Object.fromEntries(Object.entries(pg.alts).map(([L, u]) => [L, SITE + u])) });
   }
   const idx = { path: gPath(lang), title: I.title, desc: I.desc, alts: Object.fromEntries(GLANGS.map(L => [L, gPath(L)])) };
-  const main = `${crumbs(`<span aria-current="page">${esc(I.guides)}</span>`)}
+  const main = `    <div class="prose-head">\n${crumbs(`<span aria-current="page">${esc(I.guides)}</span>`)}
     <h1>${esc(I.h1)}</h1>
     <p class="lead">${esc(I.lead)}</p>
-    <ul class="guide-list">${list.map(({ d }) => `<li><a href="${gPath(lang, d.slug)}"><b>${esc(d.h1)}</b><span>${esc(d.lead)}</span></a></li>`).join('')}</ul>`;
+    </div>
+    <div class="prose-body">
+    <ul class="guide-list">${list.map(({ d }) => `<li><a href="${gPath(lang, d.slug)}"><b>${esc(d.h1)}</b><span>${esc(d.lead)}</span></a></li>`).join('')}</ul>
+    </div>`;
   guidePages.push({ file: `docs${idx.path}index.html`, html: guideHtml(lang, idx, main, [{ '@type': 'CollectionPage', name: I.h1, inLanguage: lang, url: SITE + idx.path }]), url: SITE + idx.path, alts: Object.fromEntries(GLANGS.map(L => [L, SITE + idx.alts[L]])) });
 }
 // ---------- the "For business" page in every language ----------
@@ -329,10 +318,13 @@ const bPath = lang => path(lang, BUSINESS[lang].slug);
 for (const lang of GLANGS) {
   const B = BUSINESS[lang]; if (!B) continue;
   const ul = items => `<ul class="bz-list">${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
-  const main = `    <nav class="crumbs" aria-label="Breadcrumb"><a href="${path(lang)}">${esc(LABELS[lang].home)}</a> <span aria-hidden="true">›</span> <span aria-current="page">${esc(B.nav)}</span></nav>
+  const main = `    <div class="prose-head">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="${path(lang)}">${esc(LABELS[lang].home)}</a> <span aria-hidden="true">›</span> <span aria-current="page">${esc(B.nav)}</span></nav>
     <h1>${esc(B.h1)}</h1>
     <p class="lead">${esc(B.lead)}</p>
-    <p><a class="btn primary" href="${path(lang)}">${esc(B.try)}</a></p>
+    <p><a class="btn sun" href="${path(lang)}">${esc(B.try)}</a></p>
+    </div>
+    <div class="prose-body">
     <figure class="promo-video"><video controls muted playsinline preload="none" width="720" height="720" aria-label="${esc(B.h1)}" poster="/videos/promo-owners-${lang === 'da' ? 'da' : 'en'}.jpg${vv(`promo-owners-${lang === 'da' ? 'da' : 'en'}.jpg`)}"><source src="/videos/promo-owners-${lang === 'da' ? 'da' : 'en'}.mp4${vv(`promo-owners-${lang === 'da' ? 'da' : 'en'}.mp4`)}" type="video/mp4"></video></figure>
     <section class="bz-calc" aria-labelledby="bz-calc-h" data-lang="${lang === 'en' ? 'en-GB' : lang === 'no' ? 'nb-NO' : lang}" data-cur="${esc(B.calc.cur)}">
       <h2 id="bz-calc-h">${esc(B.calc.h)}</h2>
@@ -350,7 +342,8 @@ for (const lang of GLANGS) {
     <p>${esc(B.roll.text)}</p>
     <section class="bz-custom"><h2>${esc(B.custom.h)}</h2><p>${esc(B.custom.text)}</p><p><a class="btn primary" href="mailto:${COMPANY.email}?subject=${encodeURIComponent('LunaVerta · ' + B.nav)}">${esc(B.custom.btn)}</a></p></section>
     <h2>${esc(LABELS[lang].faqTool.replace('{name}', 'LunaVerta'))}</h2>
-${B.faq.map(([q, a]) => `    <details class="faq-item"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('\n')}`;
+${B.faq.map(([q, a]) => `    <details class="faq-item"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('\n')}
+    </div>`;
   const pg = { og: 'business', path: bPath(lang), title: B.title, desc: B.desc, alts: Object.fromEntries(GLANGS.map(L => [L, bPath(L)])) };
   const ld = [{ '@type': 'WebPage', name: B.h1, description: B.desc, inLanguage: lang, url: SITE + pg.path, dateModified: DAY, publisher: { '@id': SITE + '/#org' } },
     { '@type': 'FAQPage', inLanguage: lang, mainEntity: B.faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) }];
@@ -364,7 +357,7 @@ const staticPages = [{ loc: SITE + '/no-upload.html' }, { loc: SITE + '/privacy.
 writeFileSync('docs/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
 ${pages.map(p => `  <url><loc>${p.url}</loc><lastmod>${today}</lastmod>${LANGS.map(L => `<xhtml:link rel="alternate" hreflang="${L}" href="${p.alts[L]}"/>`).join('')}<xhtml:link rel="alternate" hreflang="x-default" href="${p.alts.en}"/></url>`).join('\n')}
-${guidePages.map(p => `  <url><loc>${p.url}</loc><lastmod>${today}</lastmod>${GLANGS.map(L => `<xhtml:link rel="alternate" hreflang="${L}" href="${p.alts[L]}"/>`).join('')}<xhtml:link rel="alternate" hreflang="x-default" href="${p.alts.en}"/></url>`).join('\n')}
+${guidePages.map(p => `  <url><loc>${p.url}</loc><lastmod>${today}</lastmod>${GLANGS.filter(L => p.alts[L]).map(L => `<xhtml:link rel="alternate" hreflang="${L}" href="${p.alts[L]}"/>`).join('')}<xhtml:link rel="alternate" hreflang="x-default" href="${p.alts.en || p.url}"/></url>`).join('\n')}
 ${staticPages.map(e => `  <url><loc>${e.loc}</loc><lastmod>${today}</lastmod></url>`).join('\n')}
 </urlset>
 `);
@@ -436,7 +429,13 @@ for (const [from, to] of Object.entries(MOVED)) {
 }
 for (const p of [...pages, ...guidePages]) writeFileSync(p.file, bust(readFileSync(p.file, 'utf8').replace('{{VERSION}}', label7).replace('{{BUILD_DATE}}', today)));
 // Hand-written pages and the service worker live in src/static; the copies in docs/ get the asset versions.
-for (const f of ['privacy.html', 'licenses.html', 'no-upload.html', '404.html']) writeFileSync('docs/' + f, bust(readFileSync('src/static/' + f, 'utf8')));
+// They hold every language and switch in place, so the links at the top and the foot carry an address per language (see i18n.js).
+const perLang = f => `${f('en')}" data-hrefs="${esc(JSON.stringify(Object.fromEntries(LANGS.map(L => [L, f(L)]))))}`;
+const staticVals = { HOME: '/', TOOLS_URL: perLang(L => path(L) + '#h-tools'), GUIDES_URL: perLang(L => gPath(L)), BUSINESS_URL: perLang(L => bPath(L)), COFFEE: '', VERSION: label7, BUILD_DATE: today,
+  LANG_MENU: `<details class="pop lang-menu"><summary><span class="sr-only" data-i18n="lang.label">Language</span> <span class="lang-now" lang="en">English</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></summary>
+          <ul>${LANGS.map(L => `<li><button type="button" data-set-lang="${L}" lang="${L}" aria-pressed="${L === 'en'}">${esc(META[L].name)}</button></li>`).join('')}</ul></details>` };
+const filled = x => x.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in staticVals ? staticVals[k] : m)), staticTop = filled(headerPart).replace(/^<div class="wrap">\n/, ''), staticFoot = filled(footerPart);
+for (const f of ['privacy.html', 'licenses.html', 'no-upload.html', '404.html']) writeFileSync('docs/' + f, bust(readFileSync('src/static/' + f, 'utf8').replace('{{HEADER}}', () => staticTop).replace('{{FOOTER}}', () => staticFoot)));
 writeFileSync('docs/sw.js', readFileSync('src/static/sw.js', 'utf8').replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`)
   .replace(/'assets\/([\w-]+)(?:\.min)?\.(js|css)'/g, (m, n, x) => `'assets/${minName(n + '.' + x)}'`));
 // ---------- llms-full.txt: every tool and guide in full (English), for AI assistants that want the details ----------

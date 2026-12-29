@@ -20,8 +20,7 @@ export default {
     aboutText: 'LunaVerta ist ein kostenloser Dateikonverter und PDF-Editor, der vollständig im Webbrowser läuft. Die Dateien werden auf dem eigenen Gerät verarbeitet und nie auf einen Server hochgeladen. Nach dem ersten Besuch funktioniert es offline, braucht kein Konto, setzt keine Cookies und zeigt keine Werbung. LunaVerta wird in Dänemark von Midt-Tech entwickelt.',
     facts: [['Preis', 'Kostenlos'], ['Uploads', 'Keine: Die Dateien bleiben auf deinem Gerät'], ['Konto', 'Nicht nötig'], ['Funktioniert offline', 'Ja, nach dem ersten Besuch'], ['Sprachen', 'Deutsch, Dänisch, Englisch, Schwedisch, Norwegisch, Spanisch und Französisch'], ['Quellcode', 'Open Source (AGPL-3.0), auf GitHub'], ['Entwickelt von', 'Midt-Tech, Aarhus, Dänemark (CVR 34256276)']]
   },
-  groups: { pdf: 'PDF', image: 'Bilder', data: 'Dokumente und Daten', media: 'Video und Audio' },
-  popular: { 'edit-pdf': 'Text direkt korrigieren', 'redact-pdf': 'Text dauerhaft entfernen', 'merge-pdf': 'Mehrere Dateien verbinden', 'compress-pdf': 'Kleinere Datei für E-Mails', 'heic-to-jpg': 'Fotos vom iPhone', 'pdf-to-jpg': 'Jede Seite als Bild' },
+  groups: { edit: 'Bearbeiten und ausfüllen', join: 'Zusammenfügen, teilen, verkleinern', safe: 'Entfernen und schützen', docs: 'Dokumente umwandeln', media: 'Bilder, Video und Audio' },
   tools: {
     'heic-to-jpg': { slug: 'heic-in-jpg', name: 'HEIC in JPG', title: 'HEIC in JPG umwandeln · Kostenlos, privat, ohne Upload', desc: 'HEIC-Fotos vom iPhone im Browser in JPG umwandeln. Kostenlos, schnell und privat: Deine Fotos werden nie hochgeladen. Funktioniert mit vielen Fotos auf einmal.',
       h1: 'HEIC in JPG umwandeln', lead: 'Mach aus iPhone-Fotos (HEIC) JPGs, die sich überall öffnen lassen. Die Umwandlung läuft auf deinem eigenen Gerät, deine Fotos werden also nie hochgeladen.',
