@@ -69,9 +69,10 @@ console.log('Copied', Object.keys(VENDOR).length, 'libraries and fonts into docs
 const NAMES = { 'pdfjs-dist': 'PDF.js', jspdf: 'jsPDF', jszip: 'JSZip', xlsx: 'SheetJS Community Edition', mammoth: 'Mammoth', marked: 'Marked', 'pdf-lib': 'pdf-lib', 'docx-preview': 'docx-preview', html2canvas: 'html2canvas', turndown: 'Turndown', lamejs: 'lamejs', mp4box: 'MP4Box.js', 'mp4-muxer': 'mp4-muxer', 'libheif-js': 'libheif-js' };
 const esc = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 let page = readFileSync('src/static/licenses.html', 'utf8'), notices = readFileSync('THIRD_PARTY_NOTICES.md', 'utf8');
-for (const [pkg, name] of Object.entries(NAMES)) {
+const PLAIN = { '@neslinesli93/qpdf-wasm': 'qpdf-wasm ', 'tesseract.js': '<b>Tesseract.js</b> ', 'tesseract.js-core': 'tesseract.js-core ', 'qrcode-generator': '(qrcode-generator) ' }; // named another way in the text
+for (const [pkg, text] of [...Object.entries(NAMES).map(([pkg, name]) => [pkg, `<b>${name}</b> `]), ...Object.entries(PLAIN)]) {
   const { version } = JSON.parse(readFileSync(nm(pkg, 'package.json'), 'utf8'));
-  page = page.replace(new RegExp(`(<b>${esc(name)}</b> )\\d[\\w.-]*\\w`), `$1${version}`);
+  page = page.replace(new RegExp(`(${esc(text)})\\d[\\w.-]*\\w`), `$1${version}`);
   notices = notices.replace(new RegExp(`(^## ${esc(pkg)} )\\d\\S*`, 'm'), `$1${version}`);
 }
 writeFileSync('src/static/licenses.html', page); writeFileSync('THIRD_PARTY_NOTICES.md', notices);

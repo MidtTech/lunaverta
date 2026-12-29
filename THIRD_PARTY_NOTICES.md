@@ -561,7 +561,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 
-## jszip 3.10.1
+## jszip 3.10.2
 
 License: (MIT OR GPL-3.0-or-later)
 
@@ -1220,7 +1220,7 @@ copy of the Program in return for a fee.
 ```
 
 
-## xlsx 0.18.5
+## xlsx 0.20.3
 
 License: Apache-2.0
 
@@ -1511,7 +1511,7 @@ This software is provided by the copyright holders and contributors “as is” 
 ```
 
 
-## turndown 7.1.2
+## turndown 7.2.5
 
 License: MIT
 
@@ -1560,7 +1560,7 @@ way to do this is to:
 ```
 
 
-## libheif-js 1.23.5
+## libheif-js 1.23.7
 
 License: LGPL-3.0
 
@@ -3223,7 +3223,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## mp4-muxer 5.1.3
+## mp4-muxer 5.2.2
 
 License: MIT
 

@@ -342,7 +342,7 @@ async function buildPages(startId) {
   const onScroll = () => {
     if (ticking) return; ticking = true;
     requestAnimationFrame(() => {
-      ticking = false;
+      ticking = false; if (!S) return; // closed in the meantime
       const mid = body.getBoundingClientRect().top + body.clientHeight / 2;
       for (const v of views.values()) {
         const r = v.wrap.getBoundingClientRect();
