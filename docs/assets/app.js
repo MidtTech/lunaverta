@@ -33,20 +33,27 @@ const PDF_OPTS = { fontExtraProperties: true, wasmUrl: VENDOR + 'pdfjs-wasm/' };
 const viewRect = (vp, [x1, y1, x2, y2]) => [...vp.convertToViewportPoint(x1, y1), ...vp.convertToViewportPoint(x2, y2)];
 const loaded = {};
 function lib(name) {
-  if (!loaded[name]) loaded[name] = new Promise((res, rej) => {
+  if (!loaded[name]) loaded[name] = name === 'pdfjs' ? pdfjsModule() : new Promise((res, rej) => {
     const s = document.createElement('script');
-    if (name === 'pdfjs') s.type = 'module';
     s.src = vendorUrl(LIBS[name]);
-    s.onload = () => {
-      if (name !== 'pdfjs') return res();
-      if (!window.pdfjsLib) return rej(new Error(T('err.oldBrowser'))); // the browser couldn't read the code
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = vendorUrl('pdfjs.worker.min.js');
-      res();
-    };
+    s.onload = () => res();
     s.onerror = () => { delete loaded[name]; rej(new Error(T(navigator.onLine ? 'err.lib.online' : 'err.lib.offline'))); };
     document.head.appendChild(s);
   });
   return loaded[name];
+}
+// PDF.js is a module. It is fetched with import(), which says in every browser whether the code could be read:
+// Safari gives a <script type="module"> it cannot read neither "load" nor "error", so an iPhone too old for
+// PDF.js went on "Converting" for ever instead of being told to update.
+function pdfjsModule() {
+  return import(vendorUrl(LIBS.pdfjs)).then(() => {
+    if (!window.pdfjsLib) throw new SyntaxError('PDF.js did not start');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = vendorUrl('pdfjs.worker.min.js');
+  }).catch(e => {
+    const old = e instanceof SyntaxError; // the browser couldn't read the code
+    if (!old) delete loaded.pdfjs; // not fetched: the next try asks again
+    throw new Error(T(old ? 'err.oldBrowser' : navigator.onLine ? 'err.lib.online' : 'err.lib.offline'));
+  });
 }
 
 // ---------- formats ----------

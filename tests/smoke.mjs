@@ -737,6 +737,33 @@ await test('unsaved work in the editor survives a reload and can be discarded', 
   await done(p);
 });
 
+await test('unsaved work is kept as plain bytes (Safari\'s private windows refuse files), and a copy kept by an earlier version still opens', async () => {
+  const p = await page('/edit-pdf/');
+  await p.setInputFiles('#fileInput', file('agreement.pdf', OLD));
+  await p.waitForSelector('#edReverse', { timeout: 30000 });
+  await p.click('#edReverse');
+  await p.waitForTimeout(1600);
+  // what is kept, and (outside WebKit, which runs here like a private window) put it back the way the earlier version kept it: as File objects
+  const kept = await p.evaluate(old => new Promise(ok => {
+    const r = indexedDB.open('lunaverta-draft', 1);
+    r.onsuccess = () => {
+      const db = r.result, tx = db.transaction('d', 'readwrite'), st = tx.objectStore('d'), g = st.get('files'); let kind = 'nothing';
+      g.onsuccess = () => { const v = g.result; kind = !v ? 'nothing' : v[0] instanceof Blob ? 'file' : v[0].buf instanceof ArrayBuffer && v[0].name ? 'bytes of ' + v[0].name : 'other'; if (v && old) st.put(v.map(f => new File([f.buf], f.name, { type: f.type })), 'files'); };
+      tx.oncomplete = () => { db.close(); ok(kind); }; tx.onerror = tx.onabort = () => { db.close(); ok('failed'); };
+    };
+    r.onerror = () => ok('no database');
+  }), engine !== webkit);
+  assert(kept === 'bytes of agreement.pdf', 'kept as: ' + kept);
+  await p.reload();
+  await p.waitForSelector('.draft-bar', { timeout: 10000 });
+  await p.click('.draft-bar [data-d="go"]');
+  await p.waitForSelector('#edReverse', { timeout: 30000 });
+  await p.waitForFunction(() => !document.querySelector('#edUndo')?.disabled, null, { timeout: 5000 });
+  assert(await p.locator('.ed-thumb').count() === 2, 'the two pages did not come back');
+  await p.click('#edCancel'); await p.click('#edDiscard');
+  await done(p);
+});
+
 await test('a dropped folder adds the files inside it, in number order, and skips what can\'t be used', async () => {
   const p = await page('/');
   await p.evaluate(() => {

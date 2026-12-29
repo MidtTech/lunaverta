@@ -915,6 +915,9 @@ function wrapBlock(b, width, text) {
 const draftDb = () => new Promise((ok, no) => { const r = indexedDB.open('lunaverta-draft', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 async function draftDo(fn) { const db = await draftDb(); try { return await new Promise((ok, no) => { const tx = db.transaction('d', 'readwrite'), st = tx.objectStore('d'); let out; const r = fn(st); if (r) r.onsuccess = () => { out = r.result; }; tx.oncomplete = () => ok(out); tx.onerror = tx.onabort = () => no(tx.error); }); } finally { db.close(); } }
 let draftFiles = 0, draftTimer = 0;
+// The PDFs are kept as plain bytes with their names: a private window in Safari refuses to keep a File in IndexedDB.
+const draftFile = async f => ({ name: f.name, type: f.type, lastModified: f.lastModified, buf: await f.arrayBuffer() });
+const fromDraft = f => f instanceof Blob ? f : new File([f.buf], f.name, { type: f.type, lastModified: f.lastModified }); // a File: kept by an earlier version
 function keepDraft() {
   if (!S || H.i <= 0 || !window.indexedDB) return;
   clearTimeout(draftTimer);
@@ -922,7 +925,8 @@ function keepDraft() {
     if (!S) return;
     try {
       const docs = S.docs.length;
-      if (docs !== draftFiles) { await draftDo(st => st.put(S.docs.map(d => d.file), 'files')); draftFiles = docs; }
+      if (docs !== draftFiles) { const kept = await Promise.all(S.docs.map(d => draftFile(d.file))); await draftDo(st => st.put(kept, 'files')); draftFiles = docs; }
+      if (!S) return;
       await draftDo(st => st.put({ when: Date.now(), names: S.docs.map(d => d.file.name), state: snap(), view: S.view, current: S.current }, 'state'));
     } catch (e) { /* storage full or blocked (private mode): editing goes on without a copy */ }
   }, 800);
@@ -932,7 +936,7 @@ async function resume() {
   let files, d;
   try { files = await draftDo(st => st.get('files')); d = await draftDo(st => st.get('state')); } catch (e) { files = null; }
   if (!files || !d) { app().toast(T('draft.gone')); dropDraft(); return; }
-  await open(files);
+  await open(files.map(fromDraft));
   if (!S) return;
   const o = JSON.parse(d.state);
   H.quiet = true;
