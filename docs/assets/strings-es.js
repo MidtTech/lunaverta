@@ -279,7 +279,7 @@ window.LV_STR.es = {
   'recipe.scan-search.d': 'Un PDF escaneado recibe texto real que puedes buscar y copiar, y se reduce.',
   'recipe.docs-one-pdf.t': 'Documentos → un PDF',
   'recipe.docs-one-pdf.d': 'Archivos de Word, imágenes y PDF unidos en un PDF, en el orden en que los eliges.',
-  'err.oldBrowser': 'El editor de PDF necesita un navegador más reciente. Actualiza tu navegador (en iPhone y iPad: iOS 16.4 o posterior).',
+  'err.oldBrowser': 'Las herramientas de PDF necesitan un navegador más reciente. Actualiza tu navegador (en iPhone y iPad: iOS 16.4 o posterior).',
   'err.sheet.empty': 'La hoja de cálculo está vacía.',
   'upd.later': 'Termina lo que estás haciendo; la nueva versión se usará la próxima vez que abras LunaVerta.',
   'upd.close': 'Ahora no',

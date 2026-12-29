@@ -455,6 +455,15 @@ await test('PDF to Excel reads whole thousands the way the rest of the PDF write
   same(await run([['No clue', '12.000'], ['b', '7']]), ['12.000', 7]);
 });
 
+await test('a browser too old for the PDF reader gets a clear message', async () => {
+  const p = await page('/pdf-to-text/');
+  await p.route('**/vendor/pdfjs.min.js*', r => r.fulfill({ contentType: 'text/javascript', body: 'class A { static { ' })); // unreadable code, as it is to an old browser
+  await p.setInputFiles('#fileInput', file('a.pdf', OLD));
+  await p.waitForSelector('.row.err .msg', { timeout: 20000 });
+  const msg = await p.innerText('.row.err .msg'); assert(/newer browser/.test(msg), 'message: ' + msg);
+  await p.context().close(); // the unreadable code is an error on the page by design, so not done(p)
+});
+
 await test('a JPEG 2000 picture in a PDF is drawn (scanners use it)', async () => {
   const p = await page('/pdf-to-png/');
   await p.setInputFiles('#fileInput', join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'jpeg2000.pdf'));

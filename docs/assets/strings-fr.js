@@ -279,7 +279,7 @@ window.LV_STR.fr = {
   'recipe.scan-search.d': 'Un PDF scanné reçoit un vrai texte que vous pouvez rechercher et copier, et devient plus léger.',
   'recipe.docs-one-pdf.t': 'Documents → un PDF',
   'recipe.docs-one-pdf.d': 'Fichiers Word, images et PDF réunis en un PDF, dans l\'ordre où vous les choisissez.',
-  'err.oldBrowser': 'L\'éditeur PDF a besoin d\'un navigateur plus récent. Mettez à jour votre navigateur (sur iPhone et iPad : iOS 16.4 ou plus récent).',
+  'err.oldBrowser': 'Les outils PDF ont besoin d\'un navigateur plus récent. Mettez à jour votre navigateur (sur iPhone et iPad : iOS 16.4 ou plus récent).',
   'err.sheet.empty': 'La feuille de calcul est vide.',
   'upd.later': 'Terminez ce que vous faites ; la nouvelle version sera utilisée la prochaine fois que vous ouvrirez LunaVerta.',
   'upd.close': 'Pas maintenant',

@@ -274,7 +274,7 @@ window.LV_STR.sv = {
   'recipe.scan-search.d': 'En skannad PDF får riktig text som du kan söka i och kopiera, och blir mindre.',
   'recipe.docs-one-pdf.t': 'Dokument → en PDF',
   'recipe.docs-one-pdf.d': 'Word-filer, bilder och PDF:er sammanfogade till en PDF, i den ordning du väljer dem.',
-  'err.oldBrowser': 'PDF-redigeraren kräver en nyare webbläsare. Uppdatera din webbläsare (på iPhone och iPad: iOS 16.4 eller senare).',
+  'err.oldBrowser': 'PDF-verktygen kräver en nyare webbläsare. Uppdatera din webbläsare (på iPhone och iPad: iOS 16.4 eller senare).',
   'err.sheet.empty': 'Kalkylarket är tomt.',
   'upd.later': 'Gör klart det du håller på med; den nya versionen används nästa gång du öppnar LunaVerta.',
   'upd.close': 'Inte nu',

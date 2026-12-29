@@ -274,7 +274,7 @@ window.LV_STR.de = {
   'recipe.scan-search.d': 'Ein gescanntes PDF bekommt echten, durchsuchbaren Text und wird kleiner.',
   'recipe.docs-one-pdf.t': 'Dokumente → ein PDF',
   'recipe.docs-one-pdf.d': 'Word-Dateien, Bilder und PDFs zu einem PDF verbunden, in der gewählten Reihenfolge.',
-  'err.oldBrowser': 'Der PDF-Editor braucht einen neueren Browser. Bitte aktualisiere deinen Browser (auf iPhone und iPad: iOS 16.4 oder neuer).',
+  'err.oldBrowser': 'Die PDF-Werkzeuge brauchen einen neueren Browser. Bitte aktualisiere deinen Browser (auf iPhone und iPad: iOS 16.4 oder neuer).',
   'err.sheet.empty': 'Die Tabelle ist leer.',
   'upd.later': 'Mach in Ruhe fertig; die neue Version wird beim nächsten Öffnen von LunaVerta verwendet.',
   'upd.close': 'Nicht jetzt',

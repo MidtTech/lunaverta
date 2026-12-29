@@ -3,10 +3,13 @@
 // ---------- libraries, loaded on demand ----------
 // Self-hosted copies (see scripts/vendor.mjs). Nothing loads from third parties.
 const VENDOR = new URL('../vendor/', document.currentScript ? document.currentScript.src : location.href).href;
+// The version tag of this script. The libraries get it too, so a page never mixes an old and a new copy of one.
+const ASSET_V = ((document.currentScript && document.currentScript.src) || '').split('?')[1] || '';
+const vendorUrl = file => VENDOR + file + (ASSET_V ? '?' + ASSET_V : '');
 const T = (k, v) => (window.LV ? window.LV.t(k, v) : k);
 const LIBS = {
   pdflib: 'pdf-lib.min.js',
-  pdfjs: 'pdf.min.mjs',
+  pdfjs: 'pdfjs.min.js', // a module; it sets window.pdfjsLib itself
   jspdf: 'jspdf.umd.min.js',
   jszip: 'jszip.min.js',
   xlsx: 'xlsx.full.min.js',
@@ -32,9 +35,14 @@ const loaded = {};
 function lib(name) {
   if (!loaded[name]) loaded[name] = new Promise((res, rej) => {
     const s = document.createElement('script');
-    if (LIBS[name].endsWith('.mjs')) s.type = 'module'; // PDF.js is a module; it sets window.pdfjsLib itself
-    s.src = VENDOR + LIBS[name];
-    s.onload = res;
+    if (name === 'pdfjs') s.type = 'module';
+    s.src = vendorUrl(LIBS[name]);
+    s.onload = () => {
+      if (name !== 'pdfjs') return res();
+      if (!window.pdfjsLib) return rej(new Error(T('err.oldBrowser'))); // the browser couldn't read the code
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = vendorUrl('pdfjs.worker.min.js');
+      res();
+    };
     s.onerror = () => { delete loaded[name]; rej(new Error(T(navigator.onLine ? 'err.lib.online' : 'err.lib.offline'))); };
     document.head.appendChild(s);
   });
@@ -2476,7 +2484,6 @@ async function convertPDF(file, target, o, progress) {
   if (target === 'nup') return nupPDF(file, o.nup || 'booklet');
   if (target === 'headfoot') return headerFooter(file, o.hf || {});
   await lib('pdfjs');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs';
   let pdf;
   try { pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_OPTS }).promise; }
   catch (e) { throw new Error(T(e && e.name === 'PasswordException' ? 'err.pdf.locked' : 'err.pdf.read')); }
@@ -2556,7 +2563,7 @@ async function openCompare(fa, fb) {
   d.querySelector('[data-x]').onclick = close;
   d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   d.querySelector('[data-x]').focus();
-  await lib('pdfjs'); pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs';
+  await lib('pdfjs');
   const docs = [];
   const read = async (f, side) => { const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), ...PDF_OPTS }).promise; docs[side] = pdf; return (await pdfLines(pdf)).flatMap((ls, pi) => ls.map(l => ({ t: norm(l.t.replace(/\t/g, ' ')), p: pi + 1, x: l.x, y: l.y, end: l.end, h: l.h }))).filter(l => l.t); };
   let A, B;
@@ -2888,7 +2895,6 @@ function addFiles(list, opts = {}) {
 const PRESET = (document.querySelector('main[data-preset]') || {}).dataset?.preset || '';
 // The PDF editor is big, so it is fetched only when a page needs it: right away (when idle) on the PDF editing pages,
 // otherwise the moment a PDF is sent to it. The version tag of app.js is reused so a new editor is never mixed with an old app.
-const ASSET_V = ((document.currentScript && document.currentScript.src) || '').split('?')[1] || '';
 const ASSET_MIN = /\.min\.js(\?|$)/.test((document.currentScript && document.currentScript.src) || '') ? '.min' : ''; // the built pages use the compact copies
 let editorLoading = null;
 // The editor's text search uses look-behind patterns, which Safari only reads from version 16.4 (iOS 16.4).
@@ -3616,7 +3622,7 @@ window.addEventListener('unhandledrejection', e => reportError(e.reason, 'page')
 // ---------- One-click recipes: a few steps people often need, done in one go ----------
 // Each takes the chosen files and returns finished files, using the same converters as everything else.
 const asFile = o => new File([o.blob], o.name, { type: o.blob.type || '' });
-async function pdfjsDoc(file) { await lib('pdfjs'); pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs'; return pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_OPTS }).promise; }
+async function pdfjsDoc(file) { await lib('pdfjs'); return pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_OPTS }).promise; }
 const RECIPES = {
   // photos or scans of paper → one PDF, small enough for e-mail
   'photos-pdf': { accept: 'image/*,.heic,.heif', async run(files, o, prog) {

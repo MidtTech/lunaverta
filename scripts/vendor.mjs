@@ -5,9 +5,10 @@ import { join } from 'node:path';
 
 const nm = (...p) => join('node_modules', ...p);
 const VENDOR = {
-  // the "legacy" build is the same PDF.js for a wider range of browsers
-  'pdf.min.mjs': nm('pdfjs-dist/legacy/build/pdf.min.mjs'),
-  'pdf.worker.min.mjs': nm('pdfjs-dist/legacy/build/pdf.worker.min.mjs'),
+  // The "legacy" build is the same PDF.js for a wider range of browsers. These are modules, but named .js:
+  // some web servers don't know .mjs, and the browser then refuses the file.
+  'pdfjs.min.js': nm('pdfjs-dist/legacy/build/pdf.min.mjs'),
+  'pdfjs.worker.min.js': nm('pdfjs-dist/legacy/build/pdf.worker.min.mjs'),
   'pdfjs-wasm/jbig2.wasm': nm('pdfjs-dist/wasm/jbig2.wasm'),
   'pdfjs-wasm/jbig2_nowasm_fallback.js': nm('pdfjs-dist/wasm/jbig2_nowasm_fallback.js'),
   'pdfjs-wasm/openjpeg.wasm': nm('pdfjs-dist/wasm/openjpeg.wasm'),

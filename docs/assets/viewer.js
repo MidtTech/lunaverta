@@ -63,7 +63,6 @@ async function open(file, handle) {
 async function load(t) {
   try {
     await app().lib('pdfjs');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.mjs';
     t.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await t.file.arrayBuffer()), ...app().PDF_OPTS }).promise;
   } catch (e) {
     if (!tabs.includes(t)) return;

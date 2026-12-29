@@ -24,7 +24,6 @@ let uid = 0;
 
 async function loadPdfJs(file) {
   await app().lib('pdfjs');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.mjs';
   try { return await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...app().PDF_OPTS }).promise; }
   catch (e) { throw new Error(T(e && e.name === 'PasswordException' ? 'err.pdf.locked' : 'err.pdf.read')); }
 }
@@ -2934,7 +2933,6 @@ async function save(opt) {
     // an image of the finished page, so nothing under the box survives.
     if (flatten.length) {
       await app().lib('pdfjs');
-      pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.mjs';
       const js = await pdfjsLib.getDocument({ data: await out.save(), ...app().PDF_OPTS }).promise;
       const pages = out.getPages();
       for (const pi of flatten) {
