@@ -395,11 +395,47 @@ await test('Excel to PDF lays the sheet out as a table with real text, and PDF t
   await done(p);
   p = await page('/pdf-to-excel/');
   await p.setInputFiles('#fileInput', file('salg.pdf', pdf.buf));
+  await p.click('.opt-dialog [value="ok"]');
   const xl = await saveFirst(p); assert(xl.name === 'salg.xlsx', 'name ' + xl.name);
   const back = XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true });
   const head = back.findIndex(r => r.includes('Dato')); assert(head >= 0, 'no heading row: ' + JSON.stringify(back.slice(0, 3)));
   const first = back[head + 1]; assert(first[0] === '02.11.2026' && first[1] === 'Ærø Køkken ApS' && first[2] === 1 && first[3] === 100.5, 'first row: ' + JSON.stringify(first));
   await done(p);
+});
+
+await test('PDF to Excel joins wrapped texts, keeps columns across pages, and lets you choose how much to split', async () => {
+  const XLSX = (await import('xlsx')).default;
+  const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica);
+  for (const pg of [0, 1]) {
+    const page = d.addPage([595, 842]), at = (s, x, y) => page.drawText(s, { x, y, size: 10, font: f }), end = (s, x, y) => at(s, x - f.widthOfTextAtSize(s, 10), y);
+    if (!pg) { at('Reference 4711', 330, 790); }
+    at('Item', 50, 740); at('Description', 110, 740); end('Qty', 400, 740); end('Amount', 520, 740);
+    let y = 720;
+    for (let i = 1; i <= 6; i++) {
+      at(String(1000 + pg * 10 + i), 50, y); end(String(i), 400, y); end(`${i}.250,50`, 520, y);
+      if (i === 2) { at('Planed timber, spruce, pressure', 110, y); y -= 13; at('treated for outdoor use', 110, y); }
+      else if (i === 3) { at('Screws', 110, y); at('TX25', 110 + f.widthOfTextAtSize('Screws', 10) + 7, y); } // wide spacing, not a column
+      else at('Plywood ' + i, 110, y);
+      y -= 20;
+    }
+  }
+  const pdf = Buffer.from(await d.save());
+  const run = async mode => {
+    const p = await page('/pdf-to-excel/');
+    await p.setInputFiles('#fileInput', file('order.pdf', pdf));
+    await p.check(`.opt-dialog input[value="${mode}"]`); await p.click('.opt-dialog [value="ok"]');
+    const xl = await saveFirst(p); await done(p);
+    return XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true, defval: '', blankrows: false });
+  };
+  for (const mode of ['auto', 'few']) {
+    const rows = await run(mode), show = ' in ' + mode + ': ' + JSON.stringify(rows), has = r => rows.some(x => JSON.stringify(x) === JSON.stringify(r));
+    assert(rows.every(r => r.length === 4), 'not 4 columns' + show);
+    assert(rows.length === 15, 'not 15 rows' + show);
+    assert(has([1002, 'Planed timber, spruce, pressure treated for outdoor use', 2, 2250.5]) && has([1012, 'Planed timber, spruce, pressure treated for outdoor use', 2, 2250.5]), 'wrapped text' + show);
+    assert(has([1003, 'Screws TX25', 3, 3250.5]), 'wide spacing' + show);
+  }
+  const many = await run('many');
+  assert(many.length === 17 && many.some(r => r.includes('Screws') && r.includes('TX25')), 'many: ' + JSON.stringify(many));
 });
 
 await test('recipes: photos become one PDF, and documents of mixed kinds become one PDF in order', async () => {
