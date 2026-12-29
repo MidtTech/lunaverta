@@ -17,13 +17,18 @@ const JSZip = require('jszip');
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml', '.txt': 'text/plain', '.vtt': 'text/vtt', '.mp4': 'video/mp4' };
 
+// Safari's engine obeys "upgrade-insecure-requests" on 127.0.0.1 too: over this plain-http test server it would ask for every
+// script and style on https and get none. Chrome and Firefox leave loopback alone. The live site is https, where the line changes
+// nothing, so for WebKit only the test server leaves it out of the pages it hands over.
+const served = (b, f) => engine === webkit && extname(f) === '.html' ? Buffer.from(b.toString('utf8').replace(/;\s*upgrade-insecure-requests/, '')) : b;
+
 // ---------- a tiny static server for docs/ ----------
 const server = createServer(async (req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p.endsWith('/')) p += 'index.html';
   let f = join(ROOT, p);
-  try { if ((await stat(f)).isDirectory()) f = join(f, 'index.html'); const b = await readFile(f); res.writeHead(200, { 'content-type': TYPES[extname(f)] || 'application/octet-stream' }); res.end(b); }
-  catch { res.writeHead(404, { 'content-type': 'text/html' }); res.end(await readFile(join(ROOT, '404.html')).catch(() => 'not found')); }
+  try { if ((await stat(f)).isDirectory()) f = join(f, 'index.html'); const b = served(await readFile(f), f); res.writeHead(200, { 'content-type': TYPES[extname(f)] || 'application/octet-stream' }); res.end(b); }
+  catch { res.writeHead(404, { 'content-type': 'text/html' }); res.end(await readFile(join(ROOT, '404.html')).then(b => served(b, '404.html')).catch(() => 'not found')); }
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}`;
@@ -1184,7 +1189,7 @@ await test('watermark and page numbers: what you came for is ticked, and is in t
 await test('after one visit LunaVerta works with the server switched off', async () => {
   const s2 = createServer(async (req, res) => { // a server of its own, so it can be closed
     let q = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (q.endsWith('/')) q += 'index.html';
-    try { const b = await readFile(join(ROOT, q)); res.writeHead(200, { 'content-type': TYPES[extname(q)] || 'application/octet-stream' }); res.end(b); } catch { res.writeHead(404); res.end(); }
+    try { const b = served(await readFile(join(ROOT, q)), q); res.writeHead(200, { 'content-type': TYPES[extname(q)] || 'application/octet-stream' }); res.end(b); } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(r => s2.listen(0, '127.0.0.1', r));
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 }, locale: 'da-DK' });
