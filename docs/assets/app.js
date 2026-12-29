@@ -1015,12 +1015,118 @@ async function pageWords(doc, index) {
     return words;
   } catch (e) { console.warn('Letter positions unavailable', e); return null; }
 }
-async function pdfToExcel(file, pdf, title, progress) {
+// How eagerly a line is cut into cells (gap, in text heights), and what is put back together afterwards:
+// few keeps close texts in one cell, many cuts at every clear gap and leaves each line as its own row.
+const XL_MODES = { few: { gap: 1.2 }, auto: { gap: .45 }, many: { gap: .45 } };
+const XL_EDGE = 4; // points two edges may differ and still be the same column
+const xlClusters = (vals, tol = XL_EDGE) => { const out = []; for (const v of vals.sort((x, y) => x - y)) { const g = out[out.length - 1]; if (g && v - g.last <= tol) { g.n++; g.sum += v; g.last = v; } else out.push({ n: 1, sum: v, last: v }); } return out.filter(g => g.n >= 2).map(g => ({ v: g.sum / g.n, n: g.n })); };
+const xlNear = (list, v) => list.find(a => Math.abs(a.v - v) <= XL_EDGE);
+// Lines of one page: items whose baselines are close, cut into cells where there is a clear gap.
+function xlLines(items, mode) {
+  items.sort((a, b) => a.y - b.y || a.x - b.x);
+  const lines = [], cut = XL_MODES[mode].gap;
+  for (const it of items) { const ln = lines.find(l => Math.abs(l.y - it.y) < Math.min(l.h, it.h) * .45); if (ln) ln.items.push(it); else lines.push({ y: it.y, h: it.h, items: [it] }); }
+  lines.sort((a, b) => a.y - b.y);
+  for (const ln of lines) {
+    ln.items.sort((a, b) => a.x - b.x); ln.cells = [];
+    for (const it of ln.items) {
+      const c = ln.cells[ln.cells.length - 1], gap = c ? it.x - (c.x + c.w) : Infinity;
+      if (c && gap < it.h * cut) { c.s += (gap > it.h * .15 && !/\s$/.test(c.s) && !/^\s/.test(it.s) ? ' ' : '') + it.s; c.w = it.x + it.w - c.x; }
+      else ln.cells.push({ s: it.s, x: it.x, w: it.w, h: it.h });
+    }
+  }
+  if (mode !== 'auto') return lines;
+  // A small gap is only a new column when other lines have an edge in the same place; else it is just wide spacing.
+  const lefts = xlClusters(lines.flatMap(l => l.cells.map(c => c.x)), 1.5), rights = xlClusters(lines.flatMap(l => l.cells.map(c => c.x + c.w)), 1.5);
+  const shared = (list, v) => list.some(a => a.n >= 3 && Math.abs(a.v - v) <= 1.5);
+  for (const ln of lines) for (let i = 1; i < ln.cells.length; i++) {
+    const L = ln.cells[i - 1], R = ln.cells[i];
+    if (R.x - (L.x + L.w) >= R.h * 1.1 || shared(lefts, R.x) || shared(rights, R.x + R.w)) continue;
+    L.s = L.s.trimEnd() + ' ' + R.s.trimStart(); L.w = R.x + R.w - L.x; ln.cells.splice(i--, 1);
+  }
+  return lines;
+}
+// Columns: cells that start at the same place (or end at the same place, for right-aligned amounts)
+// belong together. Columns that never meet in one row and overlap on the page are then joined.
+function xlColumns(lines, mode) {
+  const cells = lines.flatMap((ln, r) => ln.cells.map(c => ({ ...c, r })));
+  const multi = cells.filter(c => lines[c.r].cells.length > 1);
+  const lefts = xlClusters(multi.map(c => c.x)), rights = xlClusters(multi.map(c => c.x + c.w));
+  const cols = [], byKey = new Map();
+  for (const c of cells) {
+    // the edge shared with more cells wins: amounts line up on the right, words on the left
+    const l = xlNear(lefts, c.x), rr = xlNear(rights, c.x + c.w);
+    const key = l && (!rr || l.n >= rr.n) ? 'L' + l.v.toFixed(1) : rr ? 'R' + rr.v.toFixed(1) : 'X' + c.r + ':' + c.x.toFixed(1);
+    let col = byKey.get(key); if (!col) { col = { cells: [], rows: new Set(), x1: Infinity, x2: -Infinity }; byKey.set(key, col); cols.push(col); }
+    col.cells.push(c); col.rows.add(c.r); col.x1 = Math.min(col.x1, c.x); col.x2 = Math.max(col.x2, c.x + c.w);
+  }
+  const mid = k => k.cells.reduce((n, c) => n + c.x + c.w / 2, 0) / k.cells.length;
+  const meet = (A, B) => [...A.rows].some(r => B.rows.has(r));
+  const join = i => { const A = cols[i], B = cols[i + 1]; A.cells.push(...B.cells); B.rows.forEach(r => A.rows.add(r)); A.x1 = Math.min(A.x1, B.x1); A.x2 = Math.max(A.x2, B.x2); cols.splice(i + 1, 1); };
+  cols.sort((x, y) => mid(x) - mid(y));
+  // join the pair that overlaps most first (a heading with the amounts under it), then look again
+  for (;;) {
+    let best = -1, most = 0;
+    for (let i = 0; i + 1 < cols.length; i++) {
+      const A = cols[i], B = cols[i + 1], ov = (Math.min(A.x2, B.x2) - Math.max(A.x1, B.x1)) / Math.min(A.x2 - A.x1, B.x2 - B.x1);
+      if (ov > most && !meet(A, B)) { most = ov; best = i; }
+    }
+    if (best < 0) break;
+    join(best);
+  }
+  // A text that lines up with nothing (an address, a reference) doesn't get a column to itself:
+  // it goes in the closest column beside it that is empty in its row.
+  if (mode !== 'many') for (;;) {
+    let best = -1, near = Infinity;
+    for (let i = 0; i + 1 < cols.length; i++) {
+      const A = cols[i], B = cols[i + 1], d = B.x1 - A.x2;
+      if (Math.min(A.rows.size, B.rows.size) === 1 && Math.max(A.rows.size, B.rows.size) > 1 && d < near && !meet(A, B)) { near = d; best = i; }
+    }
+    if (best < 0) break;
+    join(best);
+  }
+  return cols;
+}
+// Pages laid out alike share their columns, so an amount stays in the same column all the way down.
+function xlSamePage(a, b) {
+  const edges = lines => { const m = lines.filter(l => l.cells.length > 1).flatMap(l => l.cells); return [xlClusters(m.map(c => c.x)), xlClusters(m.map(c => c.x + c.w))]; };
+  const [al, ar] = edges(a), [bl, br] = edges(b), small = Math.min(al.length + ar.length, bl.length + br.length);
+  if (small < 2) return false;
+  return (al.filter(e => xlNear(bl, e.v)).length + ar.filter(e => xlNear(br, e.v)).length) / small >= .6;
+}
+// A text too long for its column runs on in the next line. Such a line holds that one text only, starts where
+// the text above it starts, and is either tighter than the rows or begins with a word there was no room for.
+function xlJoinWrapped(lines, rows, cols, mode) {
+  const pitch = [];
+  for (let r = 1; r < lines.length; r++) if (lines[r].page === lines[r - 1].page && lines[r].cells.length > 1 && lines[r - 1].cells.length > 1) pitch.push(lines[r].y - lines[r - 1].y);
+  pitch.sort((a, b) => a - b);
+  const usual = pitch.length ? pitch[pitch.length >> 1] : 0, out = [];
+  let host = null; // the row being continued: { row, col, cell, y, page }
+  lines.forEach((ln, r) => {
+    const only = ln.cells.length === 1 ? ln.cells[0] : null, row = rows[r];
+    if (host && only && ln.page === host.page && ln.y - host.y <= ln.h * 1.7 && /\p{L}/u.test(only.s) && !/:\s*$/.test(only.s)) {
+      const i = row.findIndex(v => v !== ''), above = host.cells.find(c => Math.abs(c.x - only.x) <= 2 && Math.abs(c.h - only.h) <= only.h * .1);
+      if (above && host.row[i] && /\p{L}/u.test(host.row[i])) {
+        const first = only.w * (only.s.trim().split(/\s+/)[0].length + 1) / Math.max(1, only.s.trim().length);
+        const noRoom = above.x + above.w + first > cols[i].x2, tight = usual && ln.y - host.y < usual * .8;
+        if (mode === 'few' || noRoom || tight) {
+          host.row[i] += ' ' + only.s.trim(); host.y = ln.y; host.cells = [only];
+          return;
+        }
+      }
+    }
+    out.push(row);
+    host = ln.cells.length > 1 ? { row, cells: ln.cells, y: ln.y, page: ln.page } : null;
+  });
+  return out;
+}
+async function pdfToExcel(file, pdf, title, progress, mode = 'auto') {
+  if (!XL_MODES[mode]) mode = 'auto';
   await lib('xlsx');
   let doc = null;
   try { await loadEditor(); doc = await loadPdfBytes(new Uint8Array(await file.arrayBuffer())); } catch (e) { doc = null; }
-  const wb = XLSX.utils.book_new(), all = [];
-  let anyText = false;
+  const wb = XLSX.utils.book_new(), all = [], groups = [];
+  let anyText = false, last = null;
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p), vp = page.getViewport({ scale: 1 });
     let items = (await page.getTextContent()).items.filter(it => it.str && it.str.trim()).map(it => {
@@ -1031,61 +1137,27 @@ async function pdfToExcel(file, pdf, title, progress) {
     const words = doc && !page.rotate ? await pageWords(doc, p - 1) : null, count = list => list.reduce((n, it) => n + it.s.replace(/\s/g, '').length, 0);
     if (words && words.length && count(words) >= count(items) * .9) items = words;
     if (items.length) anyText = true;
-    // lines: items whose baselines are close
-    items.sort((a, b) => a.y - b.y || a.x - b.x);
-    const lines = [];
-    for (const it of items) { const ln = lines.find(l => Math.abs(l.y - it.y) < Math.min(l.h, it.h) * .45); if (ln) ln.items.push(it); else lines.push({ y: it.y, h: it.h, items: [it] }); }
-    lines.sort((a, b) => a.y - b.y);
-    // cells: pieces of a line separated by a clear gap
-    for (const ln of lines) {
-      ln.items.sort((a, b) => a.x - b.x); ln.cells = [];
-      for (const it of ln.items) {
-        const c = ln.cells[ln.cells.length - 1], gap = c ? it.x - (c.x + c.w) : Infinity;
-        if (c && gap < it.h * .45) { c.s += (gap > it.h * .15 && !/\s$/.test(c.s) && !/^\s/.test(it.s) ? ' ' : '') + it.s; c.w = it.x + it.w - c.x; }
-        else ln.cells.push({ s: it.s, x: it.x, w: it.w });
-      }
-    }
-    // Columns: cells that start at the same place (or end at the same place, for right-aligned amounts)
-    // belong together. Columns that never meet in one row and overlap on the page are then joined.
-    const cells = lines.flatMap((ln, r) => ln.cells.map(c => ({ ...c, r })));
-    const cluster = vals => { const out = []; for (const v of vals.sort((x, y) => x - y)) { const g = out[out.length - 1]; if (g && v - g.last <= 4) { g.n++; g.sum += v; g.last = v; } else out.push({ n: 1, sum: v, last: v }); } return out.filter(g => g.n >= 2).map(g => ({ v: g.sum / g.n, n: g.n })); };
-    const multi = cells.filter(c => lines[c.r].cells.length > 1);
-    const lefts = cluster(multi.map(c => c.x)), rights = cluster(multi.map(c => c.x + c.w));
-    const near = (list, v) => list.find(a => Math.abs(a.v - v) <= 4);
-    let cols = [];
-    for (const c of cells) {
-      // the edge shared with more cells wins: amounts line up on the right, words on the left
-      const l = near(lefts, c.x), rr = near(rights, c.x + c.w);
-      const key = l && (!rr || l.n >= rr.n) ? 'L' + l.v.toFixed(1) : rr ? 'R' + rr.v.toFixed(1) : 'X' + c.r + ':' + c.x.toFixed(1);
-      let col = cols.find(k => k.key === key); if (!col) cols.push(col = { key, cells: [], rows: new Set(), x1: Infinity, x2: -Infinity });
-      col.cells.push(c); col.rows.add(c.r); col.x1 = Math.min(col.x1, c.x); col.x2 = Math.max(col.x2, c.x + c.w);
-    }
-    const mid = k => k.cells.reduce((n, c) => n + c.x + c.w / 2, 0) / k.cells.length;
-    cols.sort((x, y) => mid(x) - mid(y));
-    // join the pair that overlaps most first (a heading with the amounts under it), then look again
-    for (;;) {
-      let best = -1, most = 0;
-      for (let i = 0; i + 1 < cols.length; i++) {
-        const A = cols[i], B = cols[i + 1], ov = Math.min(A.x2, B.x2) - Math.max(A.x1, B.x1);
-        if (ov > 0 && ov / Math.min(A.x2 - A.x1, B.x2 - B.x1) > most && ![...A.rows].some(r => B.rows.has(r))) { most = ov / Math.min(A.x2 - A.x1, B.x2 - B.x1); best = i; }
-      }
-      if (best < 0) break;
-      const A = cols[best], B = cols[best + 1];
-      A.cells.push(...B.cells); B.rows.forEach(r => A.rows.add(r)); A.x1 = Math.min(A.x1, B.x1); A.x2 = Math.max(A.x2, B.x2);
-      cols.splice(best + 1, 1);
-    }
-    const rowsOut = lines.map(() => Array(cols.length).fill(''));
-    cols.forEach((k, i) => { for (const c of k.cells.sort((x, y) => x.x - y.x)) rowsOut[c.r][i] = rowsOut[c.r][i] ? rowsOut[c.r][i] + ' ' + c.s.trim() : c.s.trim(); });
-    for (const row of rowsOut) all.push(row.map(toNumber));
-    if (p < pdf.numPages) all.push([]);
-    progress(p / pdf.numPages);
+    const lines = xlLines(items, mode); lines.forEach(l => { l.page = p; });
+    if (last && xlSamePage(last, lines)) groups[groups.length - 1].push(lines); else groups.push([lines]);
+    last = lines;
+    progress(p / pdf.numPages * .95);
   }
   if (!anyText) throw new Error(T('docx.noText'));
+  let page = 1;
+  for (const g of groups) {
+    const lines = g.flat(), cols = xlColumns(lines, mode), rows = lines.map(() => Array(cols.length).fill(''));
+    cols.forEach((k, i) => { for (const c of k.cells.sort((x, y) => x.x - y.x)) rows[c.r][i] = rows[c.r][i] ? rows[c.r][i] + ' ' + c.s.trim() : c.s.trim(); });
+    // rows by page, with an empty row between pages
+    lines.forEach((l, r) => { l.row = rows[r]; });
+    const kept = new Set(mode === 'many' ? rows : xlJoinWrapped(lines, rows, cols, mode));
+    for (const pl of g) { if (page++ > 1) all.push([]); for (const l of pl) if (kept.has(l.row)) all.push(l.row.map(toNumber)); }
+  }
   const ws = XLSX.utils.aoa_to_sheet(all);
   // column widths from the longest text in each column
-  const n = Math.max(...all.map(r => r.length));
-  ws['!cols'] = Array.from({ length: n }, (_, c) => ({ wch: Math.min(60, Math.max(6, ...all.map(r => String(r[c] ?? '').length + 1))) }));
+  const n = all.reduce((m, r) => Math.max(m, r.length), 0);
+  ws['!cols'] = Array.from({ length: n }, (_, c) => ({ wch: Math.min(60, all.reduce((m, r) => Math.max(m, String(r[c] ?? '').length + 1), 6)) }));
   XLSX.utils.book_append_sheet(wb, ws, 'PDF');
+  progress(1);
   return [{ name: title + '.xlsx', blob: new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) }];
 }
 
@@ -2382,7 +2454,7 @@ async function convertPDF(file, target, o, progress) {
   if (target === 'ocr') return ocrPDF(file, pdf, progress);
   const b = base(file.name), out = [], pad = String(pdf.numPages).length;
   if (target === 'docx') return pdfToWord(pdf, b, progress);
-  if (target === 'xlsx') return pdfToExcel(file, pdf, b, progress);
+  if (target === 'xlsx') return pdfToExcel(file, pdf, b, progress, o.xlCols);
   if (target === 'txt') {
     const pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {
@@ -3017,6 +3089,10 @@ async function runBatch(files, target) {
   if (target === 'crop') {
     const a = await askOptions(T('crop.title'), [{ id: 'mode', type: 'radio', value: 'trim', options: [['trim', T('crop.trim'), T('crop.trimD')], ['a4', T('crop.a4'), T('crop.a4D')], ['letter', T('crop.letter'), T('crop.letterD')]] }]);
     if (!a) return; o.crop = a.mode;
+  }
+  if (target === 'xlsx' && files.some(f => kindOf(f) === 'pdf')) {
+    const a = await askOptions(T('xl.title'), [{ id: 'mode', type: 'radio', value: 'auto', options: [['few', T('xl.few'), T('xl.fewD')], ['auto', T('xl.auto'), T('xl.autoD')], ['many', T('xl.many'), T('xl.manyD')]] }]);
+    if (!a) return; o.xlCols = a.mode;
   }
   if (target === 'headfoot') {
     const a = await askOptions(T('hf.title'), [{ id: 'header', label: T('hf.header'), ph: T('hf.headerPh') }, { id: 'footer', label: T('hf.footer'), value: T('hf.footerDef') },
