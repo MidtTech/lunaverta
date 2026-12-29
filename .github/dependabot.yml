@@ -18,6 +18,16 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # A version that starts with 0 has no "small" middle number: 0.5 to 0.6 can change anything.
+      # mp4box 0.6 moved its files, and the build stopped (29 December 2026). For these, only the last number is followed.
+      - dependency-name: "mp4box"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "docx-preview"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "@neslinesli93/qpdf-wasm"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "esbuild"
+        update-types: ["version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
