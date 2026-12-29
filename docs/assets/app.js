@@ -600,10 +600,18 @@ function standaloneHTML(title, inner) {
 <style>body{font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1b1d26}table{border-collapse:collapse}td,th{border:1px solid #ccd;padding:.35rem .6rem;text-align:left}th{background:#f0f2f6}pre{background:#f4f5f8;padding:1rem;overflow:auto}img{max-width:100%}</style>
 </head><body>\n${inner}\n</body></html>\n`;
 }
+// Text files are not always UTF-8: Excel on Windows saves CSV in the Western European code page, and Notepad
+// can save UTF-16. Read as UTF-8 when the bytes are valid UTF-8, otherwise as what they most likely are.
+async function readText(file) {
+  const b = new Uint8Array(await file.arrayBuffer());
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b.subarray(2));
+  if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b.subarray(2));
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
+}
 async function readDoc(file) {
   const e = ext(file.name);
   if (e === 'docx') { await lib('mammoth'); const ab = await file.arrayBuffer(); const r = await mammoth.convertToHtml({ arrayBuffer: ab }); return { html: r.value, ab }; }
-  const text = await file.text();
+  const text = await readText(file);
   if (e === 'md' || e === 'markdown') { await lib('marked'); return { html: marked.parse(text), md: text, text }; }
   if (e === 'html' || e === 'htm') return { html: text };
   return { html: text.split(/\n{2,}/).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('\n'), text, md: text };
@@ -891,7 +899,7 @@ async function readWorkbook(file) {
   await lib('xlsx');
   const e = ext(file.name);
   if (e === 'json') {
-    let v; try { v = JSON.parse(await file.text()); } catch (err) { throw new Error(T('err.json')); }
+    let v; try { v = JSON.parse(await readText(file)); } catch (err) { throw new Error(T('err.json')); }
     const wb = XLSX.utils.book_new();
     if (v && !Array.isArray(v) && typeof v === 'object' && Object.values(v).every(Array.isArray)) {
       for (const [k, arr] of Object.entries(v)) XLSX.utils.book_append_sheet(wb, sheetFromArray(arr), k.slice(0, 31) || 'Sheet');
@@ -899,7 +907,7 @@ async function readWorkbook(file) {
     return wb;
   }
   if (e === 'csv' || e === 'tsv') {
-    const text = await file.text();
+    const text = await readText(file);
     if (e === 'tsv') { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(text.replace(/\r/g, '').split('\n').filter(Boolean).map(l => l.split('\t'))), 'Sheet1'); return wb; }
     // Semicolon-separated files (Danish/European Excel) use a decimal comma:
     // read every cell as text, then turn "1.234,50" into the number 1234.5.
@@ -950,12 +958,22 @@ async function convertData(file, target) {
 // ---------- Excel (and CSV, ODS, JSON) to PDF ----------
 // Each sheet becomes a table with real, selectable text: the first row as a heading repeated on every page,
 // numbers right-aligned, light grid lines. Wide sheets turn the page sideways and shrink the text to fit.
+// A sheet's numbers come formatted the English way (2,136.50). On a page in a language that writes 2.136,50
+// or 2 136,50 they are shown that way, as Excel would on that person's computer. Dates and text are left alone.
+function localNumbers(ws) {
+  const lang = document.documentElement.lang || 'en', sep = { da: ['.', ','], de: ['.', ','], es: ['.', ','], sv: ['\u00a0', ','], no: ['\u00a0', ','], fr: ['\u00a0', ','] }[lang];
+  if (!sep) return ws;
+  const out = { ...ws };
+  for (const k in ws) { const c = ws[k]; if (k[0] === '!' || !c || c.t !== 'n' || typeof c.w !== 'string' || (c.z && XLSX.SSF.is_date(c.z))) continue;
+    out[k] = { ...c, w: c.w.replace(/\d[\d,]*(\.\d+)?/g, m => m.replace(/[.,]/g, x => (x === ',' ? sep[0] : sep[1]))) }; }
+  return out;
+}
 async function sheetsToPDF(wb, title) {
   await lib('jspdf');
   let doc = null;
   const names = wb.SheetNames.filter(n => wb.Sheets[n] && wb.Sheets[n]['!ref']);
   for (const name of names) {
-    let rows = sheetRows(wb.Sheets[name]).map(r => r.map(v => String(v ?? '').replace(WIN_ANSI, '?')));
+    let rows = sheetRows(localNumbers(wb.Sheets[name])).map(r => r.map(v => String(v ?? '').replace(WIN_ANSI, '?')));
     while (rows.length && rows[rows.length - 1].every(v => !v.trim())) rows.pop();
     if (!rows.length) continue;
     let cols = Math.max(...rows.map(r => r.length));
@@ -1412,7 +1430,16 @@ async function flattenPDF(file) {
   if (!n) return [{ name: file.name, blob: file.slice(0, file.size, 'application/pdf'), noteKey: 'flat.none' }];
   try { form.updateFieldAppearances(); } catch (e) {}
   form.flatten();
-  return [await pdfOut(doc, base(file.name) + '-flat.pdf', { noteKey: 'flat.done', noteVars: { n } })];
+  // Flattening can leave the pages pointing at fields that are gone (radio buttons do), which stricter readers
+  // report as a damaged file. Those pointers go, and so does the now empty form.
+  const N = PDFLib.PDFName.of;
+  for (const page of doc.getPages()) {
+    const an = page.node.lookup(N('Annots')); if (!an || !an.asArray) continue;
+    const keep = an.asArray().filter(r => { const o = doc.context.lookup(r); return o && o.get && String(o.get(N('Subtype'))) !== '/Widget'; });
+    if (keep.length) page.node.set(N('Annots'), doc.context.obj(keep)); else page.node.delete(N('Annots'));
+  }
+  doc.catalog.delete(N('AcroForm'));
+  return [{ name: base(file.name) + '-flat.pdf', blob: new Blob([await tidyPDF(await doc.save())], { type: 'application/pdf' }), noteKey: 'flat.done', noteVars: { n } }];
 }
 
 // Repair: qpdf reads damaged PDFs leniently and writes a clean copy.
@@ -1434,9 +1461,12 @@ async function editMetadata(file, m) {
   await lib('pdflib');
   let doc; try { doc = await PDFLib.PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { updateMetadata: false }); } catch (e) { doc = await openPdfLib(file); }
   doc.setTitle(m.title || '', { showInWindowTitleBar: !!m.title }); doc.setAuthor(m.author || ''); doc.setSubject(m.subject || '');
-  doc.setKeywords((m.keywords || '').split(/[,;]\s*/).filter(Boolean));
+  doc.getInfoDict().set(PDFLib.PDFName.of('Keywords'), PDFLib.PDFHexString.fromText(m.keywords || ''));
   if (m.strip) { doc.setCreator(''); doc.setProducer(''); const info = doc.getInfoDict(); info.delete(PDFLib.PDFName.of('CreationDate')); info.delete(PDFLib.PDFName.of('ModDate')); }
-  return [await pdfOut(doc, file.name)];
+  // Many PDFs carry the same details a second time (XMP), and some readers show that copy. It would still say the old
+  // title and author, so it goes, and the file is rewritten so the old text is not left behind in it.
+  doc.catalog.delete(PDFLib.PDFName.of('Metadata'));
+  return [{ name: file.name, blob: new Blob([await tidyPDF(await doc.save())], { type: 'application/pdf' }) }];
 }
 
 // Pictures: every picture in the PDF saved as its own file (photos as JPG, the rest as PNG), in one .zip.
@@ -1460,7 +1490,8 @@ async function extractImages(file, pdf, progress) {
         ctx.putImageData(id, 0, 0);
       } else continue;
       k++;
-      const photo = img.width * img.height > 90000 && !(img.data && img.data.length === img.width * img.height * 4);
+      let clear = false; { const a = ctx.getImageData(0, 0, c.width, c.height).data; for (let q = 3; q < a.length; q += 4) if (a[q] < 255) { clear = true; break; } }
+      const photo = img.width * img.height > 90000 && !clear; // a picture with see-through parts stays a PNG
       outs.push({ name: `${b}-p${i}-${k}.${photo ? 'jpg' : 'png'}`, blob: await canvasToBlob(c, photo ? 'image/jpeg' : 'image/png', .92) });
     }
     progress(i / pdf.numPages);
@@ -1532,8 +1563,11 @@ async function headerFooter(file, h) {
     const { x: bx, y: by, width: W, height: H } = pg.getCropBox();
     for (const [txt, top] of [[h.header, true], [h.footer, false]]) {
       const t = fill(txt).replace('\u0001', String(i + 1)).replace(new RegExp(WIN_ANSI.source, 'g'), '?'); if (!t.trim()) continue;
-      const w = font.widthOfTextAtSize(t, size), x = h.align === 'left' ? bx + 36 : h.align === 'right' ? bx + W - 36 - w : bx + (W - w) / 2;
-      pg.drawText(t, { x, y: top ? by + H - 24 - size * .8 : by + 22, size, font, color: PDFLib.rgb(.25, .25, .3) });
+      // placed on the page as it is shown: a page that is turned (scans often are) gets the text along its visible top or bottom
+      const rot = ((pg.getRotation().angle % 360) + 360) % 360, VW = rot % 180 ? H : W, VH = rot % 180 ? W : H;
+      const w = font.widthOfTextAtSize(t, size), vx = h.align === 'left' ? 36 : h.align === 'right' ? VW - 36 - w : (VW - w) / 2, vy = top ? VH - 24 - size * .8 : 22;
+      const [px, py] = rot === 90 ? [W - vy, vx] : rot === 180 ? [W - vx, H - vy] : rot === 270 ? [vy, H - vx] : [vx, vy];
+      pg.drawText(t, { x: bx + px, y: by + py, size, font, color: PDFLib.rgb(.25, .25, .3), rotate: PDFLib.degrees(rot) });
     }
   });
   return [await pdfOut(doc, base(file.name) + '-header.pdf')];
@@ -1822,7 +1856,8 @@ async function protectPDF(file, pw) {
 async function unlockPDF(file, pw) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!(await isEncrypted(bytes))) throw new Error(T('err.pdf.notLocked'));
-  const r = await qpdf(bytes, ['--password=' + (pw || ''), '--decrypt', '/in.pdf', '/out.pdf']);
+  let r = await qpdf(bytes, ['--password=', '--decrypt', '/in.pdf', '/out.pdf']); // opens without one: only the limits are removed
+  if (!r.out) r = await qpdf(bytes, ['--password=' + (pw || ''), '--decrypt', '/in.pdf', '/out.pdf']);
   if (!r.out) throw new Error(T('pw.wrong'));
   return [{ name: base(file.name) + '-unlocked.pdf', blob: new Blob([r.out], { type: 'application/pdf' }), noteKey: 'pw.unlocked' }];
 }
@@ -2320,7 +2355,7 @@ async function convertPDF(file, target, o, progress) {
     const pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const tc = await (await pdf.getPage(i)).getTextContent();
-      pages.push(tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join(''));
+      pages.push(plainBullets(tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join('')));
       progress(i / pdf.numPages);
     }
     return [{ name: b + '.txt', blob: new Blob([pages.join('\n\n')], { type: 'text/plain' }) }];
@@ -2512,6 +2547,9 @@ async function pagePictures(page) {
   }
   return out;
 }
+// Word writes its list bullets with a symbol font, and they come out of a PDF as characters no ordinary font has.
+const plainBullets = s => s.replace(/[\uf0b7\uf0a7\uf0d8\uf076\u2022\u25cf]/g, '\u2022').replace(/\uf0fc/g, '\u2713');
+const listStart = l => /^(\u2022|[-\u2013\u2014*]\s|\(?\d{1,2}[.)]\s|[a-z][.)]\s)/.test(l.items.map(i => i.str).join('').trimStart()) || (l.items.length > 1 && /^\(?(\d{1,2}|[a-z])[.)]$/.test(l.items[0].str.trim()));
 async function pdfToWord(pdf, b, progress) {
   await lib('jszip');
   const SC = 2, body = [], media = [], rels = [];
@@ -2536,7 +2574,7 @@ async function pdfToWord(pdf, b, progress) {
       if (!it.str.trim()) { items.push({ space: true, x: e, y: f, w: it.width, size }); continue; }
       const font = wordFont(fontOf(it.fontName), tc.styles[it.fontName] && tc.styles[it.fontName].fontFamily);
       const ink = inkAt(ctx, { x: e * SC, y: (f - size * .8) * SC, w: it.width * SC, h: size * SC });
-      items.push({ str: it.str, x: e, y: f, w: it.width, size, font, ink });
+      items.push({ str: plainBullets(it.str), x: e, y: f, w: it.width, size, font, ink });
     }
     const textItems = items.filter(i => !i.space);
     if (textItems.length) hasText = true;
@@ -2558,9 +2596,9 @@ async function pdfToWord(pdf, b, progress) {
     for (const l of lines) {
       const p = paras[paras.length - 1], prev = p && p.lines[p.lines.length - 1];
       const multiCol = l.items.some((it, i) => i && it.x - (l.items[i - 1].x + l.items[i - 1].w) > it.size * 2.5);
-      const joins = prev && !multiCol && !p.multiCol && Math.abs(prev.size - l.size) < l.size * .15 && l.y - prev.y < l.size * 1.75 && l.y - prev.y > l.size * .5
+      const joins = !listStart(l) && prev && !multiCol && !p.multiCol && Math.abs(prev.size - l.size) < l.size * .15 && l.y - prev.y < l.size * 1.75 && l.y - prev.y > l.size * .5
         && (Math.abs(l.x1 - prev.x1) < l.size * 1.5 || (p.lines.length === 1 && l.x1 < prev.x1 && prev.x1 - l.x1 < l.size * 4))
-        && !/[.:!?]$/.test(prev.items.map(i => i.str).join('').trim()) || (joins0(prev, l, p));
+        && !/[.:!?]$/.test(prev.items.map(i => i.str).join('').trim()) || (!listStart(l) && joins0(prev, l, p));
       if (joins) p.lines.push(l); else paras.push({ lines: [l], multiCol });
     }
     function joins0(prev, l, p) { // a long paragraph line that ends a sentence still continues if the next line is in the same block
@@ -2935,8 +2973,12 @@ function failJob(j, err) {
 async function runBatch(files, target) {
   closeRing();
   const o = opts(), again = j => () => { Object.assign(o, opts()); j.retry(); }; // the same job once more, with the settings as they are now
-  if (target === 'protect' || target === 'unlock') {
-    o.password = await askPassword(target);
+  if (target === 'protect') { o.password = await askPassword(target); if (o.password === null) return; }
+  if (target === 'unlock') {
+    // A PDF that opens without a password but may not be printed or copied has no password to ask for.
+    let ask = false;
+    for (const f of files) if (kindOf(f) === 'pdf') { try { const r = await qpdf(new Uint8Array(await f.arrayBuffer()), ['--password=', '--decrypt', '/in.pdf', '/out.pdf']); if (!r.out) ask = true; } catch (e) { ask = true; } }
+    o.password = ask ? await askPassword(target) : '';
     if (o.password === null) return;
   }
   if (target === 'extract') {
