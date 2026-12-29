@@ -171,8 +171,8 @@ async function scanPdf(text) {
   return Buffer.from(await doc.save());
 }
 async function pdfText(buf) {
-  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, verbosity: 0 }).promise;
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), fontExtraProperties: true, verbosity: 0 }).promise;
   let out = '';
   for (let i = 1; i <= doc.numPages; i++) out += (await (await doc.getPage(i)).getTextContent()).items.map(it => it.str).join(' ') + '\n';
   return out;
@@ -296,7 +296,7 @@ await test('Move text turns a paragraph into a box that can be rewritten and mov
   await p.waitForTimeout(500);
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]);
   const out = await readFile(await dl.path());
-  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js'), doc = await pdfjs.getDocument({ data: new Uint8Array(out), isEvalSupported: false, verbosity: 0 }).promise;
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'), doc = await pdfjs.getDocument({ data: new Uint8Array(out), fontExtraProperties: true, verbosity: 0 }).promise;
   const pageText = async n => (await (await doc.getPage(n)).getTextContent()).items.map(i => i.str).join(' ');
   const t1 = await pageText(1), t2 = await pageText(2);
   assert(!t1.includes('first paragraph'), 'old text still on page 1: ' + t1);
@@ -318,7 +318,7 @@ await test('Moving text without rewriting it keeps its own font and size', async
   const sel = p.locator('.ed-block select').first(); const opts = await sel.locator('option').evaluateAll(o => o.map(x => x.value)); await sel.selectOption(opts[1]);
   await p.waitForTimeout(400);
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]);
-  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js'), doc = await pdfjs.getDocument({ data: new Uint8Array(await readFile(await dl.path())), isEvalSupported: false, verbosity: 0 }).promise;
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'), doc = await pdfjs.getDocument({ data: new Uint8Array(await readFile(await dl.path())), fontExtraProperties: true, verbosity: 0 }).promise;
   const items = n => doc.getPage(n).then(pg => pg.getTextContent()).then(t => t.items.filter(i => i.str.trim()));
   const one = await items(1), two = await items(2);
   assert(!one.length, 'text left on page 1: ' + one.map(i => i.str).join(' '));
@@ -342,7 +342,7 @@ await test('Rewritten text keeps the PDF\'s own font and size', async () => {
   await p.locator('.ed-block').first().focus(); await p.click('.ed-block [data-b="rewrite"]');
   await p.locator('.ed-block textarea').first().fill('A new sentence, still in Times Italic.');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]);
-  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js'), doc = await pdfjs.getDocument({ data: new Uint8Array(await readFile(await dl.path())), isEvalSupported: false, verbosity: 0 }).promise;
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'), doc = await pdfjs.getDocument({ data: new Uint8Array(await readFile(await dl.path())), fontExtraProperties: true, verbosity: 0 }).promise;
   const pg = await doc.getPage(1), tc = await pg.getTextContent(); await pg.getOperatorList();
   const it = tc.items.find(i => i.str.includes('new sentence'));
   assert(it, 'new text missing: ' + tc.items.map(i => i.str).join('|'));
@@ -453,6 +453,15 @@ await test('PDF to Excel reads whole thousands the way the rest of the PDF write
   same(await run([['English', '12,000'], ['b', '1.250'], ['c', '24.95'], ['d', '1,250.00']]), [12000, 1.25, 24.95, 1250]);
   same(await run([['Kroner only', '12.000 kr.'], ['b', '1.250']]), [12000, 1250]);
   same(await run([['No clue', '12.000'], ['b', '7']]), ['12.000', 7]);
+});
+
+await test('a JPEG 2000 picture in a PDF is drawn (scanners use it)', async () => {
+  const p = await page('/pdf-to-png/');
+  await p.setInputFiles('#fileInput', join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'jpeg2000.pdf'));
+  const out = await saveFirst(p);
+  const px = await p.evaluate(async b64 => { const i = new Image(); i.src = 'data:image/png;base64,' + b64; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return [...g.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]; }, out.buf.toString('base64'));
+  assert(px[0] > 180 && px[1] < 60, 'not red: ' + px);
+  await done(p);
 });
 
 await test('recipes: photos become one PDF, and documents of mixed kinds become one PDF in order', async () => {

@@ -6,7 +6,7 @@ const VENDOR = new URL('../vendor/', document.currentScript ? document.currentSc
 const T = (k, v) => (window.LV ? window.LV.t(k, v) : k);
 const LIBS = {
   pdflib: 'pdf-lib.min.js',
-  pdfjs: 'pdf.min.js',
+  pdfjs: 'pdf.min.mjs',
   jspdf: 'jspdf.umd.min.js',
   jszip: 'jszip.min.js',
   xlsx: 'xlsx.full.min.js',
@@ -23,10 +23,16 @@ const LIBS = {
   mp4mux: 'mp4-muxer.js',
   qr: 'qrcode.js'
 };
+// PDF.js: where its decoders for JPEG 2000, JBIG2 and colour profiles are (self-hosted like the rest),
+// and that the names of the fonts are needed (the editor and PDF to Word match them)
+const PDF_OPTS = { fontExtraProperties: true, wasmUrl: VENDOR + 'pdfjs-wasm/' };
+// A box in the PDF's own units as two corners on the drawn page
+const viewRect = (vp, [x1, y1, x2, y2]) => [...vp.convertToViewportPoint(x1, y1), ...vp.convertToViewportPoint(x2, y2)];
 const loaded = {};
 function lib(name) {
   if (!loaded[name]) loaded[name] = new Promise((res, rej) => {
     const s = document.createElement('script');
+    if (LIBS[name].endsWith('.mjs')) s.type = 'module'; // PDF.js is a module; it sets window.pdfjsLib itself
     s.src = VENDOR + LIBS[name];
     s.onload = res;
     s.onerror = () => { delete loaded[name]; rej(new Error(T(navigator.onLine ? 'err.lib.online' : 'err.lib.offline'))); };
@@ -1623,7 +1629,7 @@ async function extractImages(file, pdf, progress) {
     const page = await pdf.getPage(i), ops = await page.getOperatorList();
     let k = 0;
     for (let j = 0; j < ops.fnArray.length; j++) {
-      if (ops.fnArray[j] !== pdfjsLib.OPS.paintImageXObject && ops.fnArray[j] !== pdfjsLib.OPS.paintJpegXObject) continue;
+      if (ops.fnArray[j] !== pdfjsLib.OPS.paintImageXObject) continue;
       const name = ops.argsArray[j][0]; if (seen.has(name)) continue; seen.add(name);
       const img = await new Promise(res => { const store = name.startsWith('g_') ? page.commonObjs : page.objs; try { store.get(name, res); } catch (e) { res(null); } setTimeout(() => res(null), 4000); });
       if (!img || !img.width || img.width * img.height < 1600) continue; // tiny bits (lines, dots) are not pictures
@@ -2470,9 +2476,9 @@ async function convertPDF(file, target, o, progress) {
   if (target === 'nup') return nupPDF(file, o.nup || 'booklet');
   if (target === 'headfoot') return headerFooter(file, o.hf || {});
   await lib('pdfjs');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.js';
+  pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs';
   let pdf;
-  try { pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise; }
+  try { pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_OPTS }).promise; }
   catch (e) { throw new Error(T(e && e.name === 'PasswordException' ? 'err.pdf.locked' : 'err.pdf.read')); }
   if (target === 'shrink') return shrinkPDF(file, pdf, progress);
   if (target === 'grey') return shrinkPDF(file, pdf, progress, true);
@@ -2550,9 +2556,9 @@ async function openCompare(fa, fb) {
   d.querySelector('[data-x]').onclick = close;
   d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   d.querySelector('[data-x]').focus();
-  await lib('pdfjs'); pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.js';
+  await lib('pdfjs'); pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs';
   const docs = [];
-  const read = async (f, side) => { const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false }).promise; docs[side] = pdf; return (await pdfLines(pdf)).flatMap((ls, pi) => ls.map(l => ({ t: norm(l.t.replace(/\t/g, ' ')), p: pi + 1, x: l.x, y: l.y, end: l.end, h: l.h }))).filter(l => l.t); };
+  const read = async (f, side) => { const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), ...PDF_OPTS }).promise; docs[side] = pdf; return (await pdfLines(pdf)).flatMap((ls, pi) => ls.map(l => ({ t: norm(l.t.replace(/\t/g, ' ')), p: pi + 1, x: l.x, y: l.y, end: l.end, h: l.h }))).filter(l => l.t); };
   let A, B;
   try { [A, B] = await Promise.all([read(fa, 0), read(fb, 1)]); } catch (e) { d.querySelector('.cmp-sum').textContent = T('err.pdf.read'); return; }
   // pair a removed line with an added one next to it: that is a changed line, shown word by word
@@ -2600,7 +2606,7 @@ async function openCompare(fa, fb) {
       // a whole line, or for a changed line only the words that changed (placed by their share of the line)
       const parts = spans && spans.length ? spans.map(([s0, s1]) => [l.x + (l.end - l.x) * textShare(l.t, s0), l.x + (l.end - l.x) * textShare(l.t, s1)]) : [[l.x, l.end]];
       for (const [x0, x1] of parts) {
-        const [a, b, cc, dd] = vp.convertToViewportRectangle([x0 - 1, l.y - l.h * 0.28, x1 + 1, l.y + l.h * 0.92]);
+        const [a, b, cc, dd] = viewRect(vp, [x0 - 1, l.y - l.h * 0.28, x1 + 1, l.y + l.h * 0.92]);
         const m = document.createElement('i'); m.className = 'cmp-mark ' + (kind === 'chg' ? (side ? 'add' : 'del') : kind);
         Object.assign(m.style, { left: Math.min(a, cc) + 'px', top: Math.min(b, dd) + 'px', width: Math.abs(cc - a) + 'px', height: Math.abs(dd - b) + 'px' });
         sheet.appendChild(m);
@@ -2737,7 +2743,7 @@ async function pdfToWord(pdf, b, progress) {
     const pics = [];
     try {
       for (const r of await pagePictures(page)) {
-        const [x1, y1, x2, y2] = vp1.convertToViewportRectangle([r.x1, r.y1, r.x2, r.y2]);
+        const [x1, y1, x2, y2] = viewRect(vp1, [r.x1, r.y1, r.x2, r.y2]);
         const bx = Math.max(0, Math.min(x1, x2)), by = Math.max(0, Math.min(y1, y2)), bw = Math.min(W, Math.max(x1, x2)) - bx, bh = Math.min(Hh, Math.max(y1, y2)) - by;
         if (bw < 12 || bh < 12) continue;
         const c2 = document.createElement('canvas'); c2.width = Math.round(bw * SC); c2.height = Math.round(bh * SC);
@@ -3055,7 +3061,7 @@ async function pdfThumb(file, w) {
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
     return { pages: pdf.numPages, url: c.toDataURL('image/png') };
-  } finally { pdf.destroy(); }
+  } finally { pdf.loadingTask.destroy(); }
 }
 async function pdfPreview(j) {
   const r = await pdfThumb(new File([j.out.blob], j.out.name, { type: 'application/pdf' }), 112);
@@ -3610,7 +3616,7 @@ window.addEventListener('unhandledrejection', e => reportError(e.reason, 'page')
 // ---------- One-click recipes: a few steps people often need, done in one go ----------
 // Each takes the chosen files and returns finished files, using the same converters as everything else.
 const asFile = o => new File([o.blob], o.name, { type: o.blob.type || '' });
-async function pdfjsDoc(file) { await lib('pdfjs'); pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.js'; return pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise; }
+async function pdfjsDoc(file) { await lib('pdfjs'); pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs'; return pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_OPTS }).promise; }
 const RECIPES = {
   // photos or scans of paper → one PDF, small enough for e-mail
   'photos-pdf': { accept: 'image/*,.heic,.heif', async run(files, o, prog) {
@@ -3793,7 +3799,7 @@ if (PRESET === 'qr') openQR().catch(e => toast(e.message));
 
 // The PDF editor (editor.js) uses these.
 window.LVApp = {
-  T, esc, lib, VENDOR, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, askOptions,
+  T, esc, lib, VENDOR, PDF_OPTS, viewRect, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, askOptions,
   openTools(files) { const added = addFiles(files); afterAdd(added, innerWidth / 2, innerHeight / 2); },
   addResult(srcName, target, outs, saved) { const j = newJob(srcName, target); j.srcLabel = 'PDF'; j.saved = !!saved; finishJob(j, outs).catch(e => failJob(j, e)); }
 };

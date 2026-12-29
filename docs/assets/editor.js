@@ -24,8 +24,8 @@ let uid = 0;
 
 async function loadPdfJs(file) {
   await app().lib('pdfjs');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.js';
-  try { return await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise; }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.mjs';
+  try { return await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...app().PDF_OPTS }).promise; }
   catch (e) { throw new Error(T(e && e.name === 'PasswordException' ? 'err.pdf.locked' : 'err.pdf.read')); }
 }
 async function addDoc(file) {
@@ -531,7 +531,7 @@ async function textRuns(page, pg, vp, layer, canvas, dpr) {
   const runs = lineRuns(tc.items);
   for (const r of runs) {
     const key = `${pg.id}:${Math.round(r.x)}:${Math.round(r.y)}`;
-    const [x1, y1, x2, y2] = vp.convertToViewportRectangle([r.x - 1, r.y - r.size * .25, r.x + r.w + 1, r.y + r.size * .95]);
+    const [x1, y1, x2, y2] = app().viewRect(vp, [r.x - 1, r.y - r.size * .25, r.x + r.w + 1, r.y + r.size * .95]);
     const box = { left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
     let edit = S.edits.find(x => x.key === key);
     if (!edit && !S.editing) continue;
@@ -713,7 +713,7 @@ async function paraLayer(v) {
   const used = new Set(S.edits.filter(e => e.pageId === pg.id).map(e => e.key));
   const runs = lineRuns(tc.items).filter(r => !used.has(`${pg.id}:${Math.round(r.x)}:${Math.round(r.y)}`));
   v.paraRuns = runs; v.paraStyles = tc.styles;
-  const rect = r => { const [x1, y1, x2, y2] = vp.convertToViewportRectangle([r.x - 1, r.y - r.size * .25, r.x + r.w + 1, r.y + r.size * .95]); return { left: Math.min(x1, x2), top: Math.min(y1, y2), right: Math.max(x1, x2), bottom: Math.max(y1, y2) }; };
+  const rect = r => { const [x1, y1, x2, y2] = app().viewRect(vp, [r.x - 1, r.y - r.size * .25, r.x + r.w + 1, r.y + r.size * .95]); return { left: Math.min(x1, x2), top: Math.min(y1, y2), right: Math.max(x1, x2), bottom: Math.max(y1, y2) }; };
   for (const p of groupParas(runs)) {
     const rs = p.lines.map(rect), b = { left: Math.min(...rs.map(r => r.left)), top: Math.min(...rs.map(r => r.top)), right: Math.max(...rs.map(r => r.right)), bottom: Math.max(...rs.map(r => r.bottom)) };
     const hit = document.createElement('button');
@@ -751,7 +751,7 @@ function makeBlock(v, runs) {
   if (v.rot % 360) { app().toast(T('blk.rotated')); return; }
   const id = ++uid, { text, rows } = paraText(runs);
   const first = runs.slice().sort((a, b) => b.y - a.y || a.x - b.x)[0];
-  const [x1, y1, x2, y2] = vp.convertToViewportRectangle([first.x, first.y - first.size * .25, first.x + first.w, first.y + first.size * .95]);
+  const [x1, y1, x2, y2] = app().viewRect(vp, [first.x, first.y - first.size * .25, first.x + first.w, first.y + first.size * .95]);
   const c = sampleColours(canvas, dpr, { left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
   const font = fontStyle(page, first.fontName, v.paraStyles || {});
   const fam = cssName(page, first.fontName);
@@ -766,7 +766,7 @@ function makeBlock(v, runs) {
   // The text exactly as it is drawn (its own font, size and colour): this area of the page moves as it is,
   // until the words themselves are changed.
   const src = { doc: pg.doc, index: pg.index, x1: x - 1, x2: right + 1, y1: Math.min(...runs.map(r => r.y - r.size * .3)), y2: Math.max(...runs.map(r => r.y + r.size * 1.0)) };
-  const [sx1, sy1, sx2, sy2] = vp.convertToViewportRectangle([src.x1, src.y1, src.x2, src.y2]);
+  const [sx1, sy1, sx2, sy2] = app().viewRect(vp, [src.x1, src.y1, src.x2, src.y2]);
   const cx = Math.min(sx1, sx2) * dpr, cy = Math.min(sy1, sy2) * dpr, cw = Math.abs(sx2 - sx1) * dpr, ch = Math.abs(sy2 - sy1) * dpr;
   const snap = document.createElement('canvas'); snap.width = Math.max(1, Math.round(cw)); snap.height = Math.max(1, Math.round(ch));
   snap.getContext('2d').drawImage(canvas, cx, cy, cw, ch, 0, 0, snap.width, snap.height);
@@ -1206,7 +1206,7 @@ async function mkApply(scan, res) {
     const key = `${P.pg.id}:${Math.round(r.x)}:${Math.round(r.y)}`, old = S.edits.find(e => e.key === key);
     if (old) { old.text = text; n++; continue; }
     const { c, vp } = await canvasOf(P);
-    const [x1, y1, x2, y2] = vp.convertToViewportRectangle([r.x - 1, r.y - r.size * .25, r.x + r.w + 1, r.y + r.size * .95]);
+    const [x1, y1, x2, y2] = app().viewRect(vp, [r.x - 1, r.y - r.size * .25, r.x + r.w + 1, r.y + r.size * .95]);
     const col = sampleColours(c, 1, { left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
     S.edits.push({ key, pageId: P.pg.id, x: r.x, y: r.y, w: r.w, size: r.size, orig: r.str, text, font: fontStyle(P.page, r.fontName, P.tc.styles), cssName: cssName(P.page, r.fontName), ink: col.ink, bg: col.bg, align: r.align });
     n++;
@@ -1338,7 +1338,7 @@ async function mkReview(st) {
         const role = roles.get(t) || (t.kind === 'money' || t.kind === 'num' ? 'unused' : null);
         if (!role) continue;
         const [x0, x1] = mkSpan(t, P);
-        const [a, b, c2, e] = v.vp1.convertToViewportRectangle([x0, t.run.y - t.run.size * .2, x1, t.run.y + t.run.size * .82]);
+        const [a, b, c2, e] = app().viewRect(v.vp1, [x0, t.run.y - t.run.size * .2, x1, t.run.y + t.run.size * .82]);
         const W = v.vp1.width, H = v.vp1.height;
         const el = document.createElement(role === 'qty' ? 'span' : 'button');
         el.className = 'mk-tok r-' + role + (st.mine.some(m => m.key === mkKey(P, t)) ? ' mine' : '');
@@ -1591,7 +1591,7 @@ function searchMarks(v) {
   if (!S.search) return;
   S.search.hits.forEach((h, k) => {
     if (h.pg.id !== v.pg.id) return;
-    const [x1, y1, x2, y2] = v.vp.convertToViewportRectangle([h.x1, h.y1, h.x2, h.y2]);
+    const [x1, y1, x2, y2] = app().viewRect(v.vp, [h.x1, h.y1, h.x2, h.y2]);
     const el = document.createElement('div'); el.className = 'ed-shit' + (k === S.search.i ? ' cur' : '');
     Object.assign(el.style, { left: Math.min(x1, x2) + 'px', top: Math.min(y1, y2) + 'px', width: Math.abs(x2 - x1) + 'px', height: Math.abs(y2 - y1) + 'px' });
     v.layer.appendChild(el);
@@ -1719,7 +1719,7 @@ function markTools() {
 }
 function markEl(v, m) {
   const r = m.type === 'arrow' ? [Math.min(m.x1, m.x2), Math.min(m.y1, m.y2), Math.max(m.x1, m.x2), Math.max(m.y1, m.y2)] : [m.x1, m.y1, m.x2, m.y2];
-  const [a, b, c, d] = v.vp.convertToViewportRectangle(r);
+  const [a, b, c, d] = app().viewRect(v.vp, r);
   const left = Math.min(a, c), top = Math.min(b, d), w = Math.abs(c - a), h = Math.abs(d - b);
   const el = document.createElement('div'); el.className = 'ed-mark ' + m.type;
   const col = MARK_COLORS[m.color] || m.color;
@@ -1953,7 +1953,7 @@ function sigBox(v, im) {
   el.innerHTML = `<img src="${im.src}" alt="" draggable="false"><span class="ed-img-size" title="${esc(T('sign.resize'))}" aria-hidden="true"></span><button type="button" class="ed-ico ed-box-x" aria-label="${esc(T('sign.remove'))}" title="${esc(T('sign.remove'))}">${ICON.x}</button>`;
   const place = () => {
     keepOnPage(im, v.vp.viewBox);
-    const [x1, y1, x2, y2] = v.vp.convertToViewportRectangle([im.x, im.y, im.x + im.w, im.y + im.h]);
+    const [x1, y1, x2, y2] = app().viewRect(v.vp, [im.x, im.y, im.x + im.w, im.y + im.h]);
     Object.assign(el.style, { left: Math.min(x1, x2) + 'px', top: Math.min(y1, y2) + 'px', width: Math.abs(x2 - x1) + 'px', height: Math.abs(y2 - y1) + 'px' });
   };
   place();
@@ -1978,7 +1978,7 @@ function sigBox(v, im) {
 // ---------- blacking out ----------
 // Boxes are kept in PDF units, so they stay put whatever the zoom or rotation.
 function blackBox(b, vp, layer) {
-  const [x1, y1, x2, y2] = vp.convertToViewportRectangle([b.x1, b.y1, b.x2, b.y2]);
+  const [x1, y1, x2, y2] = app().viewRect(vp, [b.x1, b.y1, b.x2, b.y2]);
   const el = document.createElement('div');
   el.className = 'ed-box' + (b.blank ? ' blank' : '');
   Object.assign(el.style, { left: Math.min(x1, x2) + 'px', top: Math.min(y1, y2) + 'px', width: Math.abs(x2 - x1) + 'px', height: Math.abs(y2 - y1) + 'px' });
@@ -2017,7 +2017,7 @@ function drawBoxes(pg, vp, layer) {
 // ---------- fillable form fields ----------
 // Drag a box where people should type (or click for a tick box); saving adds real PDF form fields there.
 function fieldBox(f, vp, layer) {
-  const [x1, y1, x2, y2] = vp.convertToViewportRectangle([f.x1, f.y1, f.x2, f.y2]);
+  const [x1, y1, x2, y2] = app().viewRect(vp, [f.x1, f.y1, f.x2, f.y2]);
   const el = document.createElement('div');
   el.className = 'ed-fieldbox ' + f.kind;
   Object.assign(el.style, { left: Math.min(x1, x2) + 'px', top: Math.min(y1, y2) + 'px', width: Math.abs(x2 - x1) + 'px', height: Math.abs(y2 - y1) + 'px' });
@@ -2618,7 +2618,7 @@ function hitMarks(v) {
   if (!S.editing && !S.adding && !S.redacting) { segMarks(v); areaSelect(v); }
   for (const h of S.find.hits) {
     if (h.pg.id !== v.pg.id || h.done) continue;
-    const [x1, y1, x2, y2] = v.vp.convertToViewportRectangle([h.x1, h.y1, h.x2, h.y2]);
+    const [x1, y1, x2, y2] = app().viewRect(v.vp, [h.x1, h.y1, h.x2, h.y2]);
     const el = document.createElement('button');
     el.type = 'button'; el.className = 'ed-hit' + (h.on ? ' on' : '');
     el.setAttribute('aria-pressed', String(!!h.on)); el.setAttribute('aria-label', T(h.on ? 'find.markOn' : 'find.markOff', { text: h.text }));
@@ -2640,7 +2640,7 @@ async function segMarks(v) {
   for (const ln of lines) for (const [a, b] of segments(ln)) {
     const h = makeHit(v.pg, n, ln, a, b);
     if (!h || F.hits.some(o => o.pg.id === h.pg.id && o.x1 < h.x2 && o.x2 > h.x1 && o.y1 < h.y2 && o.y2 > h.y1 && !o.done && o.on)) continue;
-    const [x1, y1, x2, y2] = v.vp.convertToViewportRectangle([h.x1, h.y1, h.x2, h.y2]);
+    const [x1, y1, x2, y2] = app().viewRect(v.vp, [h.x1, h.y1, h.x2, h.y2]);
     const el = document.createElement('button');
     el.type = 'button'; el.className = 'ed-seg';
     el.title = el.ariaLabel = T('find.addThis', { text: h.text }); el.setAttribute('aria-label', T('find.addThis', { text: h.text }));
@@ -2655,7 +2655,7 @@ async function segMarks(v) {
     const pad = pa.w / 2 + 1.5;
     const h = { pg: v.pg, n, area: true, line: true, text: T('find.line'), before: '', after: '', x1: pa.x1 - pad, y1: pa.y1 - pad, x2: pa.x2 + pad, y2: pa.y2 + pad };
     if (F.hits.some(o => o.on && !o.done && sameSpot(o, h)) || S.boxes.some(b => covers(b, h))) continue;
-    const [x1, y1, x2, y2] = v.vp.convertToViewportRectangle([h.x1, h.y1, h.x2, h.y2]);
+    const [x1, y1, x2, y2] = app().viewRect(v.vp, [h.x1, h.y1, h.x2, h.y2]);
     const el = document.createElement('button');
     el.type = 'button'; el.className = 'ed-seg ed-seg-line';
     el.title = T('find.addLine'); el.setAttribute('aria-label', T('find.addLine'));
@@ -2708,7 +2708,7 @@ function paintHits() {
 function peek(h) {
   if (S.view !== 'page' || !S.pv) return;
   const v = S.pv.views.get(h.pg.id); if (!v) return;
-  const [x1, y1, x2, y2] = v.vp.convertToViewportRectangle([h.x1, h.y1, h.x2, h.y2]);
+  const [x1, y1, x2, y2] = app().viewRect(v.vp, [h.x1, h.y1, h.x2, h.y2]);
   const body = S.pv.body, top = body.scrollTop + v.stage.getBoundingClientRect().top - body.getBoundingClientRect().top + Math.min(y1, y2);
   if (top < body.scrollTop + 40 || top > body.scrollTop + body.clientHeight - 80) body.scrollTo({ top: top - body.clientHeight / 3, behavior: 'smooth' });
   let f = $('#edFlash');
@@ -2724,7 +2724,7 @@ async function formFields(page, vp, layer) {
   let n = 0;
   for (const a of annots) {
     if (a.subtype !== 'Widget' || !a.fieldName || a.readOnly) continue;
-    const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect);
+    const [x1, y1, x2, y2] = app().viewRect(vp, a.rect);
     const left = Math.min(x1, x2), top = Math.min(y1, y2), w = Math.abs(x2 - x1), h = Math.abs(y2 - y1);
     const name = a.fieldName, cur = name in S.values ? S.values[name] : undefined;
     let el;
@@ -2934,8 +2934,8 @@ async function save(opt) {
     // an image of the finished page, so nothing under the box survives.
     if (flatten.length) {
       await app().lib('pdfjs');
-      pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.js';
-      const js = await pdfjsLib.getDocument({ data: await out.save(), isEvalSupported: false }).promise;
+      pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.mjs';
+      const js = await pdfjsLib.getDocument({ data: await out.save(), ...app().PDF_OPTS }).promise;
       const pages = out.getPages();
       for (const pi of flatten) {
         const jp = await js.getPage(pi + 1), vp = jp.getViewport({ scale: 200 / 72, rotation: 0 });
@@ -3014,8 +3014,8 @@ async function save(opt) {
 async function verifyGone(bytes, gone) {
   const flat = async (getPage, n) => { let t = ''; for (let i = 0; i < n; i++) { const tc = await (await getPage(i)).getTextContent(); t += tc.items.map(x => x.str).join('') + '\n'; } return t.replace(/\s+/g, ''); };
   const count = (hay, needle) => { let c = 0, k = 0; while ((k = hay.indexOf(needle, k)) >= 0) { c++; k += needle.length; } return c; };
-  const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  const after = await flat(i => doc.getPage(i + 1), doc.numPages); doc.destroy();
+  const doc = await pdfjsLib.getDocument({ data: bytes.slice(), ...app().PDF_OPTS }).promise;
+  const after = await flat(i => doc.getPage(i + 1), doc.numPages); doc.loadingTask.destroy();
   const live = S.pages.filter(p => !p.deleted);
   const before = await flat(i => S.docs[live[i].doc].js.getPage(live[i].index + 1), live.length);
   const texts = new Map();
