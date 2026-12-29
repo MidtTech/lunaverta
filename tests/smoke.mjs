@@ -1,5 +1,6 @@
 // End-to-end smoke tests: builds nothing, just serves docs/ and drives a real browser.
 // Run with:  npm test        (needs: npm install, then npx playwright install chromium)
+// Another engine:  BROWSER=webkit npm test   or   BROWSER=firefox npm test   (after npx playwright install webkit firefox)
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -7,7 +8,9 @@ import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+const { chromium, webkit, firefox } = require('playwright');
+// BROWSER=webkit npm test  (or firefox) runs the same tests in another browser engine; some need Chromium and fail there
+const engine = { webkit, firefox }[process.env.BROWSER] || chromium;
 const { PDFDocument, StandardFonts, PDFName } = require('pdf-lib');
 const JSZip = require('jszip');
 
@@ -48,7 +51,7 @@ async function test(name, fn) {
 }
 const assert = (c, msg) => { if (!c) throw new Error(msg); };
 
-const browser = await chromium.launch();
+const browser = await engine.launch();
 async function page(path, opts = {}) {
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: opts.viewport || { width: 1280, height: 900 }, locale: 'en-GB' });
   // skip the first-visit niceties and use plain downloads instead of the Save as window
