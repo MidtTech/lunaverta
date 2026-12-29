@@ -13,7 +13,7 @@
     "test": "node tests/smoke.mjs"
   },
   "devDependencies": {
-    "@fontsource/bricolage-grotesque": "5.3.0",
+    "@fontsource/bricolage-grotesque": "6.0.0",
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@fontsource/ibm-plex-sans": "5.3.0",
     "@neslinesli93/qpdf-wasm": "^0.3.0",
