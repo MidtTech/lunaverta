@@ -998,209 +998,13 @@ async function sheetsToPDF(wb, title) {
 }
 
 // ---------- PDF to Excel ----------
-// Reads the text on each page and rebuilds the table: words on the same line form a row, and the
-// gaps that run down the page split it into columns (so right-aligned amounts land in the right column).
-// Amounts written as numbers (1.234,50 or 1,234.50) become real numbers that Excel can add up.
-// 12.000 is twelve thousand in Danish and twelve in English, so the PDF's other amounts decide (numberStyle).
-// If nothing tells, such an amount stays as text rather than becoming a wrong number.
-const CURRENCY = /\s?(kr\.?|,-|DKK|EUR|SEK|NOK|USD|€|\$|£)$/i, CURRENCY_FIRST = /^(kr\.?|DKK|SEK|NOK|EUR|USD|€|\$|£)\s?/i;
-const PLAIN_NUMBER = /^[-+]?(\d{1,3}([.,  ]\d{3})+|\d+)([.,]\d+)?$/;
-const bareNumber = v => { const t = v.trim().replace(CURRENCY, '').replace(CURRENCY_FIRST, '').trim(); return /^\d.*\d-$/.test(t) ? '-' + t.slice(0, -1) : t; }; // 1.234,50- is a minus too
-const EITHER_WAY = /^[-+]?[1-9]\d{0,2}[.,]\d{3}$/; // 12.000 or 12,000: thousands or three decimals
-// Which sign the amounts use for decimals: ',' or '.', or '' when the texts don't say.
-function numberStyle(texts) {
-  let comma = 0, dot = 0;
-  for (const v of texts) {
-    const t = bareNumber(v);
-    if (!PLAIN_NUMBER.test(t) || EITHER_WAY.test(t)) continue;
-    const signs = t.replace(/[^.,]/g, ''), last = signs.slice(-1); if (!last) continue;
-    const thousands = signs.length > 1 && new Set(signs).size === 1; // 1.250.000
-    if ((last === ',') !== thousands) comma++; else dot++;
-  }
-  if (comma > dot * 3) return ',';
-  if (dot > comma * 3) return '.';
-  if (!comma && !dot && texts.some(v => /\d\s?(kr\.?|,-|DKK|SEK|NOK)$|^(kr\.?|DKK|SEK|NOK)\s?\d/i.test(v.trim()))) return ',';
-  return '';
-}
-function toNumber(v, style = '') {
-  const t = bareNumber(v);
-  if (!PLAIN_NUMBER.test(t) || /^[-+]?0\d/.test(t)) return v;
-  let s = t.replace(/[  ]/g, '');
-  if (EITHER_WAY.test(s)) {
-    if (!style) return v;
-    s = s.includes(style) ? s.replace(',', '.') : s.replace(/[.,]/, '');
-  } else {
-    const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
-    if (lastComma > lastDot && lastDot >= 0) s = s.replace(/\./g, '').replace(',', '.');   // 1.234,50
-    else if (lastDot > lastComma && lastComma >= 0) s = s.replace(/,/g, '');               // 1,234.50
-    else if (s.split(/[.,]/).length > 2) s = s.replace(/[.,]/g, '');                       // 1.250.000
-    else s = s.replace(',', '.');
-  }
-  const n = Number(s); return Number.isFinite(n) ? n : v;
-}
-// Letter positions straight from the page's drawing instructions (pdf-text.js), so two cells close together
-// are never glued into one, as pdf.js's own text reading sometimes does. Letters become words; null if unreadable.
-async function pageWords(doc, index) {
-  try {
-    const page = doc.getPage(index), rd = await window.LVPdfText.readPage(doc, page);
-    if (!rd || rd.unknown) return null;
-    const H = page.getHeight(), gl = rd.glyphs.filter(g => g.upright && !g.hidden && g.ch).sort((a, b) => (b.y0 - a.y0) || a.xL - b.xL);
-    const words = [];
-    for (const g of gl) {
-      const w = words[words.length - 1], y = H - g.y0, h = g.size || 10;
-      if (g.ch === ' ' || /\s/.test(g.ch)) { if (w) w.space = true; continue; }
-      if (w && Math.abs(w.y - y) < h * .3 && g.xL - (w.x + w.w) < h * .15 && g.xL - (w.x + w.w) > -h * .5 && !w.space) { w.s += g.ch; w.w = g.xR - w.x; }
-      else words.push({ s: g.ch, x: g.xL, y, w: g.xR - g.xL, h });
-    }
-    return words;
-  } catch (e) { console.warn('Letter positions unavailable', e); return null; }
-}
-// How eagerly a line is cut into cells (gap, in text heights), and what is put back together afterwards:
-// few keeps close texts in one cell, many cuts at every clear gap and leaves each line as its own row.
-const XL_MODES = { few: { gap: 1.2 }, auto: { gap: .45 }, many: { gap: .45 } };
-const XL_EDGE = 4; // points two edges may differ and still be the same column
-const xlClusters = (vals, tol = XL_EDGE) => { const out = []; for (const v of vals.sort((x, y) => x - y)) { const g = out[out.length - 1]; if (g && v - g.last <= tol) { g.n++; g.sum += v; g.last = v; } else out.push({ n: 1, sum: v, last: v }); } return out.filter(g => g.n >= 2).map(g => ({ v: g.sum / g.n, n: g.n })); };
-const xlNear = (list, v) => list.find(a => Math.abs(a.v - v) <= XL_EDGE);
-// Lines of one page: items whose baselines are close, cut into cells where there is a clear gap.
-function xlLines(items, mode) {
-  items.sort((a, b) => a.y - b.y || a.x - b.x);
-  const lines = [], cut = XL_MODES[mode].gap;
-  for (const it of items) { const ln = lines.find(l => Math.abs(l.y - it.y) < Math.min(l.h, it.h) * .45); if (ln) ln.items.push(it); else lines.push({ y: it.y, h: it.h, items: [it] }); }
-  lines.sort((a, b) => a.y - b.y);
-  for (const ln of lines) {
-    ln.items.sort((a, b) => a.x - b.x); ln.cells = [];
-    for (const it of ln.items) {
-      const c = ln.cells[ln.cells.length - 1], gap = c ? it.x - (c.x + c.w) : Infinity;
-      if (c && gap < it.h * cut) { c.s += (gap > it.h * .15 && !/\s$/.test(c.s) && !/^\s/.test(it.s) ? ' ' : '') + it.s; c.w = it.x + it.w - c.x; }
-      else ln.cells.push({ s: it.s, x: it.x, w: it.w, h: it.h });
-    }
-  }
-  if (mode !== 'auto') return lines;
-  // A small gap is only a new column when other lines have an edge in the same place; else it is just wide spacing.
-  const lefts = xlClusters(lines.flatMap(l => l.cells.map(c => c.x)), 1.5), rights = xlClusters(lines.flatMap(l => l.cells.map(c => c.x + c.w)), 1.5);
-  const shared = (list, v) => list.some(a => a.n >= 3 && Math.abs(a.v - v) <= 1.5);
-  for (const ln of lines) for (let i = 1; i < ln.cells.length; i++) {
-    const L = ln.cells[i - 1], R = ln.cells[i];
-    if (R.x - (L.x + L.w) >= R.h * 1.1 || shared(lefts, R.x) || shared(rights, R.x + R.w)) continue;
-    L.s = L.s.trimEnd() + ' ' + R.s.trimStart(); L.w = R.x + R.w - L.x; ln.cells.splice(i--, 1);
-  }
-  return lines;
-}
-// Columns: cells that start at the same place (or end at the same place, for right-aligned amounts)
-// belong together. Columns that never meet in one row and overlap on the page are then joined.
-function xlColumns(lines, mode) {
-  const cells = lines.flatMap((ln, r) => ln.cells.map(c => ({ ...c, r })));
-  const multi = cells.filter(c => lines[c.r].cells.length > 1);
-  const lefts = xlClusters(multi.map(c => c.x)), rights = xlClusters(multi.map(c => c.x + c.w));
-  const cols = [], byKey = new Map();
-  for (const c of cells) {
-    // the edge shared with more cells wins: amounts line up on the right, words on the left
-    const l = xlNear(lefts, c.x), rr = xlNear(rights, c.x + c.w);
-    const key = l && (!rr || l.n >= rr.n) ? 'L' + l.v.toFixed(1) : rr ? 'R' + rr.v.toFixed(1) : 'X' + c.r + ':' + c.x.toFixed(1);
-    let col = byKey.get(key); if (!col) { col = { cells: [], rows: new Set(), x1: Infinity, x2: -Infinity }; byKey.set(key, col); cols.push(col); }
-    col.cells.push(c); col.rows.add(c.r); col.x1 = Math.min(col.x1, c.x); col.x2 = Math.max(col.x2, c.x + c.w);
-  }
-  const mid = k => k.cells.reduce((n, c) => n + c.x + c.w / 2, 0) / k.cells.length;
-  const meet = (A, B) => [...A.rows].some(r => B.rows.has(r));
-  const join = i => { const A = cols[i], B = cols[i + 1]; A.cells.push(...B.cells); B.rows.forEach(r => A.rows.add(r)); A.x1 = Math.min(A.x1, B.x1); A.x2 = Math.max(A.x2, B.x2); cols.splice(i + 1, 1); };
-  cols.sort((x, y) => mid(x) - mid(y));
-  // join the pair that overlaps most first (a heading with the amounts under it), then look again
-  for (;;) {
-    let best = -1, most = 0;
-    for (let i = 0; i + 1 < cols.length; i++) {
-      const A = cols[i], B = cols[i + 1], ov = (Math.min(A.x2, B.x2) - Math.max(A.x1, B.x1)) / Math.min(A.x2 - A.x1, B.x2 - B.x1);
-      if (ov > most && !meet(A, B)) { most = ov; best = i; }
-    }
-    if (best < 0) break;
-    join(best);
-  }
-  // A text that lines up with nothing (an address, a reference) doesn't get a column to itself:
-  // it goes in the closest column beside it that is empty in its row.
-  if (mode !== 'many') for (;;) {
-    let best = -1, near = Infinity;
-    for (let i = 0; i + 1 < cols.length; i++) {
-      const A = cols[i], B = cols[i + 1], d = B.x1 - A.x2;
-      if (Math.min(A.rows.size, B.rows.size) === 1 && Math.max(A.rows.size, B.rows.size) > 1 && d < near && !meet(A, B)) { near = d; best = i; }
-    }
-    if (best < 0) break;
-    join(best);
-  }
-  return cols;
-}
-// Pages laid out alike share their columns, so an amount stays in the same column all the way down.
-function xlSamePage(a, b) {
-  const edges = lines => { const m = lines.filter(l => l.cells.length > 1).flatMap(l => l.cells); return [xlClusters(m.map(c => c.x)), xlClusters(m.map(c => c.x + c.w))]; };
-  const [al, ar] = edges(a), [bl, br] = edges(b), small = Math.min(al.length + ar.length, bl.length + br.length);
-  if (small < 2) return false;
-  return (al.filter(e => xlNear(bl, e.v)).length + ar.filter(e => xlNear(br, e.v)).length) / small >= .6;
-}
-// A text too long for its column runs on in the next line. Such a line holds that one text only, starts where
-// the text above it starts, and is either tighter than the rows or begins with a word there was no room for.
-function xlJoinWrapped(lines, rows, cols, mode) {
-  const pitch = [];
-  for (let r = 1; r < lines.length; r++) if (lines[r].page === lines[r - 1].page && lines[r].cells.length > 1 && lines[r - 1].cells.length > 1) pitch.push(lines[r].y - lines[r - 1].y);
-  pitch.sort((a, b) => a - b);
-  const usual = pitch.length ? pitch[pitch.length >> 1] : 0, out = [];
-  let host = null; // the row being continued: { row, col, cell, y, page }
-  lines.forEach((ln, r) => {
-    const only = ln.cells.length === 1 ? ln.cells[0] : null, row = rows[r];
-    if (host && only && ln.page === host.page && ln.y - host.y <= ln.h * 1.7 && /\p{L}/u.test(only.s) && !/:\s*$/.test(only.s)) {
-      const i = row.findIndex(v => v !== ''), above = host.cells.find(c => Math.abs(c.x - only.x) <= 2 && Math.abs(c.h - only.h) <= only.h * .1);
-      if (above && host.row[i] && /\p{L}/u.test(host.row[i])) {
-        const first = only.w * (only.s.trim().split(/\s+/)[0].length + 1) / Math.max(1, only.s.trim().length);
-        const noRoom = above.x + above.w + first > cols[i].x2, tight = usual && ln.y - host.y < usual * .8;
-        if (mode === 'few' || noRoom || tight) {
-          host.row[i] += ' ' + only.s.trim(); host.y = ln.y; host.cells = [only];
-          return;
-        }
-      }
-    }
-    out.push(row);
-    host = ln.cells.length > 1 ? { row, cells: ln.cells, y: ln.y, page: ln.page } : null;
-  });
-  return out;
-}
-async function pdfToExcel(file, pdf, title, progress, mode = 'auto') {
-  if (!XL_MODES[mode]) mode = 'auto';
-  await lib('xlsx');
-  let doc = null;
-  try { await loadEditor(); doc = await loadPdfBytes(new Uint8Array(await file.arrayBuffer())); } catch (e) { doc = null; }
-  const wb = XLSX.utils.book_new(), all = [], groups = [];
-  let anyText = false, last = null;
-  for (let p = 1; p <= pdf.numPages; p++) {
-    const page = await pdf.getPage(p), vp = page.getViewport({ scale: 1 });
-    let items = (await page.getTextContent()).items.filter(it => it.str && it.str.trim()).map(it => {
-      const m = pdfjsLib.Util.transform(vp.transform, it.transform), h = Math.hypot(m[2], m[3]) || 10;
-      return { s: it.str, x: m[4], y: m[5], w: it.width * (vp.scale || 1), h };
-    }).filter(it => it.w > 0);
-    // use the exact letter positions when they account for (nearly) all the text pdf.js sees, and the page isn't turned
-    const words = doc && !page.rotate ? await pageWords(doc, p - 1) : null, count = list => list.reduce((n, it) => n + it.s.replace(/\s/g, '').length, 0);
-    if (words && words.length && count(words) >= count(items) * .9) items = words;
-    if (items.length) anyText = true;
-    const lines = xlLines(items, mode); lines.forEach(l => { l.page = p; });
-    if (last && xlSamePage(last, lines)) groups[groups.length - 1].push(lines); else groups.push([lines]);
-    last = lines;
-    progress(p / pdf.numPages * .95);
-  }
-  if (!anyText) throw new Error(T('docx.noText'));
-  let page = 1;
-  for (const g of groups) {
-    const lines = g.flat(), cols = xlColumns(lines, mode), rows = lines.map(() => Array(cols.length).fill(''));
-    cols.forEach((k, i) => { for (const c of k.cells.sort((x, y) => x.x - y.x)) rows[c.r][i] = rows[c.r][i] ? rows[c.r][i] + ' ' + c.s.trim() : c.s.trim(); });
-    // rows by page, with an empty row between pages
-    lines.forEach((l, r) => { l.row = rows[r]; });
-    const kept = new Set(mode === 'many' ? rows : xlJoinWrapped(lines, rows, cols, mode));
-    for (const pl of g) { if (page++ > 1) all.push([]); for (const l of pl) if (kept.has(l.row)) all.push(l.row); }
-  }
-  const style = numberStyle(all.flat());
-  all.forEach((row, i) => { all[i] = row.map(v => toNumber(v, style)); });
-  const ws = XLSX.utils.aoa_to_sheet(all);
-  // column widths from the longest text in each column
-  const n = all.reduce((m, r) => Math.max(m, r.length), 0);
-  ws['!cols'] = Array.from({ length: n }, (_, c) => ({ wch: Math.min(60, all.reduce((m, r) => Math.max(m, String(r[c] ?? '').length + 1), 6)) }));
-  XLSX.utils.book_append_sheet(wb, ws, 'PDF');
-  progress(1);
-  return [{ name: title + '.xlsx', blob: new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) }];
+// pdf-excel.js reads the tables and has the window for the columns; it is only fetched when it is needed.
+async function pdfToExcel(file, pdf, title, progress, mode) { return (await loadPart('pdf-excel', 'LVExcel')).convert(file, pdf, title, progress, mode); }
+// The page and the sheet side by side, to move the columns and join rows. The job keeps what was changed.
+async function openColumns(j) {
+  const set = blob => { j.out = { ...j.out, blob }; j.saved = false; renderJob(j); };
+  await (await loadPart('pdf-excel', 'LVExcel')).open({ file: j.src, data: j.adjust, changed: set,
+    save: async blob => { set(blob); const ok = await saveFile(j.out.name, blob); if (ok) { j.saved = true; renderJob(j); } return ok; } });
 }
 
 // ---------- compress video (MP4, MOV) ----------
@@ -2090,22 +1894,33 @@ async function ocrEngine() {
       corePath: VENDOR + 'tesseract/',
       langPath: VENDOR + 'tesseract/lang',
       workerBlobURL: false, gzip: true,
-      logger: m => { if (ocrProgress && m.status === 'recognizing text') ocrProgress(m.progress || 0); }
+      logger: m => { if (ocrProgress && m.status === 'recognizing text') try { ocrProgress(m.progress || 0); } catch (e) { ocrStop = e; } } // Stop throws
     });
   }
   return ocrWorker;
 }
-async function ocrWords(canvas, onPart) {
-  const w = await ocrEngine();
-  ocrProgress = onPart;
-  try {
-    const { data } = await w.recognize(canvas, {}, { blocks: true, text: true });
-    const words = [];
-    for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const wd of l.words || [])
-      if (wd.text && wd.text.trim() && wd.confidence > 30) words.push(wd);
-    return words;
-  } finally { ocrProgress = null; }
+// Every word on the canvas: { text, confidence, bbox, line }, where line has the baseline and the row height.
+// options go to Tesseract for this picture only. One picture at a time: there is one engine, and one progress.
+let ocrTurn = Promise.resolve(), ocrStop = null;
+function ocrRead(canvas, onPart, options = {}) {
+  const run = ocrTurn.then(async () => {
+    const w = await ocrEngine();
+    ocrProgress = onPart; ocrStop = null;
+    try {
+      const { data } = await w.recognize(canvas, options, { blocks: true, text: true });
+      if (ocrStop) throw ocrStop;
+      const words = [];
+      for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+        const line = { baseline: l.baseline, rowAttributes: l.rowAttributes };
+        for (const wd of l.words || []) if (wd.text && wd.text.trim()) words.push({ text: wd.text, confidence: wd.confidence, bbox: wd.bbox, line });
+      }
+      return words;
+    } finally { ocrProgress = null; }
+  });
+  ocrTurn = run.catch(() => {});
+  return run;
 }
+const ocrWords = async (canvas, onPart) => (await ocrRead(canvas, onPart)).filter(wd => wd.confidence > 30);
 // Writes words (pixel boxes) as invisible text (render mode 3, as scanners
 // do), stretched to each word's width; toPt turns pixels into page units.
 function drawWords(page, font, words, toPt) {
@@ -2910,21 +2725,22 @@ function loadEditor() {
   return editorLoading;
 }
 window.LVLoadEditor = loadEditor;
-// The PDF reader (viewer.js), only fetched when the installed app is asked to open a PDF.
-let viewerLoading = null;
-function loadViewer() {
-  if (window.LVViewer) return Promise.resolve(window.LVViewer);
-  if (!viewerLoading) viewerLoading = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = `/assets/viewer${ASSET_MIN}.js${ASSET_V ? '?' + ASSET_V : ''}`; sc.onload = () => ok(window.LVViewer); sc.onerror = () => { viewerLoading = null; no(new Error('Could not load viewer')); }; document.head.appendChild(sc); });
-  return viewerLoading;
+// Parts of the app that are only fetched when they are needed; each puts itself on window under its name.
+const partLoading = {};
+function loadPart(file, name, failed) {
+  if (window[name]) return Promise.resolve(window[name]);
+  if (!partLoading[file]) partLoading[file] = new Promise((ok, no) => {
+    const sc = document.createElement('script'); sc.src = `/assets/${file}${ASSET_MIN}.js${ASSET_V ? '?' + ASSET_V : ''}`;
+    sc.onload = () => ok(window[name]); sc.onerror = () => { delete partLoading[file]; no(new Error(T(failed || (navigator.onLine ? 'err.lib.online' : 'err.lib.offline')))); };
+    document.head.appendChild(sc);
+  });
+  return partLoading[file];
 }
+// The PDF reader (viewer.js), only fetched when the installed app is asked to open a PDF.
+function loadViewer() { return loadPart('viewer', 'LVViewer'); }
 window.LVLoadViewer = loadViewer;
 // Publisher (.pub): pub.js and its reader (libmspub as WebAssembly), only fetched when a .pub is converted.
-let pubLoading = null;
-function loadPub() {
-  if (window.LVPub) return Promise.resolve(window.LVPub);
-  if (!pubLoading) pubLoading = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = `/assets/pub${ASSET_MIN}.js${ASSET_V ? '?' + ASSET_V : ''}`; sc.onload = () => ok(window.LVPub); sc.onerror = () => { pubLoading = null; no(new Error(T('err.pub.read'))); }; document.head.appendChild(sc); });
-  return pubLoading;
-}
+function loadPub() { return loadPart('pub', 'LVPub', 'err.pub.read'); }
 async function publisherToPDF(file, progress) {
   await lib('pdflib');
   const r = await (await loadPub()).toPDF(file, progress);
@@ -3053,6 +2869,7 @@ async function finishJob(j, outs) {
     if (outs[0].noteKey) { j.noteKey = outs[0].noteKey; j.noteVars = outs[0].noteVars; }
   }
   if (/^image\//.test(j.out.blob.type)) j.url = URL.createObjectURL(j.out.blob);
+  j.adjust = outs.length === 1 ? outs[0].adjust : null;
   j.status = 'done'; j.progress = 1; renderJob(j); updateFoot();
   if (isPdfOut(j)) pdfPreview(j).catch(() => {}); // locked or odd PDFs simply keep the plain icon
 }
@@ -3130,7 +2947,9 @@ async function runBatch(files, target) {
     const a = await askOptions(T('crop.title'), [{ id: 'mode', type: 'radio', value: 'trim', options: [['trim', T('crop.trim'), T('crop.trimD')], ['a4', T('crop.a4'), T('crop.a4D')], ['letter', T('crop.letter'), T('crop.letterD')]] }]);
     if (!a) return; o.crop = a.mode;
   }
-  if (target === 'xlsx' && files.some(f => kindOf(f) === 'pdf')) {
+  // One PDF to Excel opens the window with the page and the sheet when it has been read; several are asked about once.
+  const tables = target === 'xlsx' ? files.filter(f => kindOf(f) === 'pdf').length : 0;
+  if (tables > 1) {
     const a = await askOptions(T('xl.title'), [{ id: 'mode', type: 'radio', value: 'auto', options: [['few', T('xl.few'), T('xl.fewD')], ['auto', T('xl.auto'), T('xl.autoD')], ['many', T('xl.many'), T('xl.manyD')]] }]);
     if (!a) return; o.xlCols = a.mode;
   }
@@ -3195,7 +3014,8 @@ async function runBatch(files, target) {
   for (const x of ok) {
     if (target === 'pdf' && o.merge && imgs.length > 1 && x.kind === 'image') continue;
     const j = newJob(x.f.name, target); j.src = x.f;
-    track(j, () => CONVERT[x.kind](x.f, target, o, p => setProgress(j, p)));
+    const run = track(j, () => CONVERT[x.kind](x.f, target, o, p => setProgress(j, p)));
+    if (tables === 1 && x.kind === 'pdf') run.then(() => { if (j.status === 'done' && j.adjust && !document.querySelector('dialog[open]')) return openColumns(j); }).catch(e => toast(e.message));
   }
 }
 // Runs a job, and keeps how it was run, so a failed file can be tried again with the same
@@ -3243,11 +3063,12 @@ function renderJob(j, isNew) {
   el.innerHTML = `<div class="thumb">${thumb}</div>
     <div class="info"><span class="fn" title="${esc(name)}">${esc(name)}</span>
     <span class="meta"><span class="route">${esc(srcExt.toUpperCase())} &rarr; <b>${esc(label(j.target))}</b></span><span class="state">${esc(state)}</span>${note ? `<span>${esc(note)}</span>` : ''}${j.error ? `<span class="msg">${esc(j.error)}</span>` : ''}</span></div>
-    <div class="acts">${j.status === 'working' ? `<button class="btn sm ghost stop" type="button">${esc(T('job.stop'))}</button>` : j.status === 'done' ? `${canShareFiles ? `<button class="btn sm ghost share" type="button">${esc(T('job.share'))}</button>` : ''}<button class="btn sm save" type="button">${esc(T(j.saved ? 'job.saved' : 'job.save'))}</button>` : j.status === 'err' ? `${j.error === T('err.pdf.locked') && j.src && j.target !== 'unlock' ? `<button class="btn sm unlock" type="button">${esc(T('tgt.unlock'))}</button>` : j.retry ? `<button class="btn sm retry" type="button">${esc(T('job.retry'))}</button>` : ''}<button class="btn sm ghost dismiss" type="button">${esc(T('job.dismiss'))}</button>` : ''}</div>
+    <div class="acts">${j.status === 'working' ? `<button class="btn sm ghost stop" type="button">${esc(T('job.stop'))}</button>` : j.status === 'done' ? `${canShareFiles ? `<button class="btn sm ghost share" type="button">${esc(T('job.share'))}</button>` : ''}${j.adjust ? `<button class="btn sm ghost adjust" type="button">${esc(T('xl.adjust'))}</button>` : ''}<button class="btn sm save" type="button">${esc(T(j.saved ? 'job.saved' : 'job.save'))}</button>` : j.status === 'err' ? `${j.error === T('err.pdf.locked') && j.src && j.target !== 'unlock' ? `<button class="btn sm unlock" type="button">${esc(T('tgt.unlock'))}</button>` : j.retry ? `<button class="btn sm retry" type="button">${esc(T('job.retry'))}</button>` : ''}<button class="btn sm ghost dismiss" type="button">${esc(T('job.dismiss'))}</button>` : ''}</div>
     ${next.length ? `<div class="next"><span>${esc(T('next.h'))}</span>${next.map(t => `<button type="button" class="nx" data-next="${t}">${esc(OUT[t] && OUT[t].tool ? T('tgt.' + t) : t.toUpperCase())}</button>`).join('')}</div>` : ''}`;
   el.querySelectorAll('[data-next]').forEach(b => { b.onclick = () => continueWith(j, b.dataset.next).catch(e => toast(e.message)); });
   const sh = el.querySelector('.share'); if (sh) sh.onclick = async () => { try { await navigator.share({ files: [new File([j.out.blob], j.out.name, { type: j.out.blob.type })], title: j.out.name }); } catch (e) { if (e.name !== 'AbortError') toast(T('save.failed')); } };
   const sv = el.querySelector('.save'); if (sv) sv.onclick = async () => { if (await saveFile(j.out.name, j.out.blob, sv)) j.saved = true; };
+  const ad = el.querySelector('.adjust'); if (ad) ad.onclick = () => openColumns(j).catch(e => toast(e.message));
   const rt = el.querySelector('.retry'); if (rt) rt.onclick = () => j.retry();
   const sp = el.querySelector('.stop'); if (sp) sp.onclick = () => { j.cancelled = true; jobs = jobs.filter(x => x !== j); el.remove(); updateFoot(); toast(T('job.stopped')); };
   const ul = el.querySelector('.unlock'); if (ul) ul.onclick = () => { jobs = jobs.filter(x => x !== j); el.remove(); updateFoot(); runBatch([j.src], 'unlock'); };
@@ -3805,7 +3626,7 @@ if (PRESET === 'qr') openQR().catch(e => toast(e.message));
 
 // The PDF editor (editor.js) uses these.
 window.LVApp = {
-  T, esc, lib, VENDOR, PDF_OPTS, viewRect, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, askOptions,
+  T, esc, lib, VENDOR, PDF_OPTS, viewRect, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, pdfjsDoc, ocrRead, askOptions,
   openTools(files) { const added = addFiles(files); afterAdd(added, innerWidth / 2, innerHeight / 2); },
   addResult(srcName, target, outs, saved) { const j = newJob(srcName, target); j.srcLabel = 'PDF'; j.saved = !!saved; finishJob(j, outs).catch(e => failJob(j, e)); }
 };

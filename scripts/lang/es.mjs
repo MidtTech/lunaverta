@@ -747,7 +747,7 @@ export default {
    "lead": "Pasa a Excel las tablas de facturas, extractos e informes. Las filas y columnas se reconstruyen a partir de la página, y los importes se convierten en números que puedes sumar. No se sube nada.",
    "steps": [
     "Elige un PDF o suéltalo en la página.",
-    "LunaVerta lee el texto de cada página y reconstruye las filas y columnas.",
+    "Mira la página y la hoja una al lado de la otra. Mueve una línea si una columna debe dividirse en otro sitio.",
     "Guarda el archivo .xlsx y ábrelo en Excel, Numbers, LibreOffice o Google Sheets."
    ],
    "faq": [
@@ -756,8 +756,12 @@ export default {
      "Sí. Importes como 1.234,50 o 1,234.50 se convierten en números, así que puedes sumarlos y ordenarlos."
     ],
     [
+     "¿Puedo decidir yo las columnas y las filas?",
+     "Sí. Arrastra las líneas entre las columnas, añade o quita líneas y une las filas que van juntas. La hoja cambia mientras lo haces."
+    ],
+    [
      "¿Funciona con escaneos?",
-     "Un escaneo es una imagen sin texto. Usa primero OCR: hacer un PDF buscable y luego convierte el resultado."
+     "Sí. El texto se lee con OCR en tu propio dispositivo y se marcan las celdas difíciles de leer. Compara las cifras con el PDF antes de usarlas."
     ]
    ]
   },

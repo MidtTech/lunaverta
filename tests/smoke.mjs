@@ -206,6 +206,14 @@ async function saveFirst(p) {
   return { name: dl.suggestedFilename(), buf: await readFile(await dl.path()) };
 }
 
+// PDF to Excel: waits for the window with the page and the sheet, does something in it, and saves from it.
+async function saveSheet(p, act) {
+  await p.waitForSelector('.xl[open] .xl-paper canvas', { timeout: 120000 }); if (act) await act();
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.xl [data-a="save"]')]);
+  return { name: dl.suggestedFilename(), buf: await readFile(await dl.path()) };
+}
+const same = (got, want, what = '') => assert(JSON.stringify(got) === JSON.stringify(want), `${what} ${JSON.stringify(got)} should be ${JSON.stringify(want)}`);
+
 await test('the scripts have no two functions with the same name', async () => {
   for (const f of ['assets/app.js', 'assets/editor.js', 'assets/i18n.js']) {
     const src = await readFile(join(ROOT, f), 'utf8'), seen = new Set();
@@ -395,8 +403,7 @@ await test('Excel to PDF lays the sheet out as a table with real text, and PDF t
   await done(p);
   p = await page('/pdf-to-excel/');
   await p.setInputFiles('#fileInput', file('salg.pdf', pdf.buf));
-  await p.click('.opt-dialog [value="ok"]');
-  const xl = await saveFirst(p); assert(xl.name === 'salg.xlsx', 'name ' + xl.name);
+  const xl = await saveSheet(p); assert(xl.name === 'salg.xlsx', 'name ' + xl.name);
   const back = XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true });
   const head = back.findIndex(r => r.includes('Dato')); assert(head >= 0, 'no heading row: ' + JSON.stringify(back.slice(0, 3)));
   const first = back[head + 1]; assert(first[0] === '02.11.2026' && first[1] === 'Ærø Køkken ApS' && first[2] === 1 && first[3] === 100.5, 'first row: ' + JSON.stringify(first));
@@ -423,8 +430,7 @@ await test('PDF to Excel joins wrapped texts, keeps columns across pages, and le
   const run = async mode => {
     const p = await page('/pdf-to-excel/');
     await p.setInputFiles('#fileInput', file('order.pdf', pdf));
-    await p.check(`.opt-dialog input[value="${mode}"]`); await p.click('.opt-dialog [value="ok"]');
-    const xl = await saveFirst(p); await done(p);
+    const xl = await saveSheet(p, async () => { assert(/all pages/.test(await p.innerText('.xl-for')), 'the two pages should share their lines'); await p.check(`.xl input[value="${mode}"]`); }); await done(p);
     return XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true, defval: '', blankrows: false });
   };
   for (const mode of ['auto', 'few']) {
@@ -444,15 +450,73 @@ await test('PDF to Excel reads whole thousands the way the rest of the PDF write
     const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
     rows.forEach(([a, b], i) => { pg.drawText(a, { x: 60, y: 780 - i * 20, size: 11, font: f }); pg.drawText(b, { x: 300, y: 780 - i * 20, size: 11, font: f }); });
     const p = await page('/pdf-to-excel/');
-    await p.setInputFiles('#fileInput', file('n.pdf', Buffer.from(await d.save()))); await p.click('.opt-dialog [value="ok"]');
-    const xl = await saveFirst(p); await done(p);
+    await p.setInputFiles('#fileInput', file('n.pdf', Buffer.from(await d.save())));
+    const xl = await saveSheet(p); await done(p);
     return XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true }).map(r => r[1]);
   };
-  const same = (got, want) => assert(JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got) + ' should be ' + JSON.stringify(want));
   same(await run([['Danish', '12.000'], ['b', '1.250'], ['c', '24,95'], ['d', '1.250,00'], ['e', '1.250.000'], ['f', '120,000'], ['g', '1.234,50-'], ['h', '0450']]), [12000, 1250, 24.95, 1250, 1250000, 120, -1234.5, '0450']);
   same(await run([['English', '12,000'], ['b', '1.250'], ['c', '24.95'], ['d', '1,250.00']]), [12000, 1.25, 24.95, 1250]);
   same(await run([['Kroner only', '12.000 kr.'], ['b', '1.250']]), [12000, 1250]);
   same(await run([['No clue', '12.000'], ['b', '7']]), ['12.000', 7]);
+  same(await run([['Bar code', '5701234567890'], ['b', '1204587']]), ['5701234567890', 1204587]);
+});
+
+await test('PDF to Excel: lines are added, moved, removed and undone, rows joined and separated, and the file is what the window shows', async () => {
+  const XLSX = (await import('xlsx')).default, p = await page('/da/pdf-til-excel/');
+  await p.setInputFiles('#fileInput', join(ROOT, 'samples', 'tilbud.pdf')); await p.waitForSelector('.xl[open] .xl-paper canvas', { timeout: 60000 });
+  const cells = () => p.$$eval('.xl-table tbody tr', rs => rs.map(r => [...r.querySelectorAll('td')].map(c => c.textContent)));
+  const row = async text => (await cells()).find(r => r.some(c => c.startsWith(text)));
+  const five = ['101-204', 'Konstruktionslægte 45 x 95 mm', '24 stk', '89,00', '2.136,00'];
+  same(await row('101-204'), five, 'to begin with');
+  same((await cells()).find(r => r.includes('9.373,75')), ['', '', '', 'TOTAL INKL. MOMS', '9.373,75'], 'the total');
+  const box = await p.locator('.xl-paper').boundingBox();
+  await p.mouse.click(box.x + box.width * .593, box.y + 300); // between "24" and "stk"
+  same(await row('101-204'), ['101-204', 'Konstruktionslægte 45 x 95 mm', '24', 'stk', '89,00', '2.136,00'], 'a line added');
+  await p.click('[data-a="undo"]'); same(await row('101-204'), five, 'undone');
+  await p.focus('.xl-line'); await p.keyboard.press('Delete');
+  same(await row('101-204'), ['101-204 Konstruktionslægte 45 x 95 mm', '24 stk', '89,00', '2.136,00'], 'a line removed');
+  await p.keyboard.press('Control+z'); same(await row('101-204'), five, 'undone with the keyboard');
+  const l = await p.locator('.xl-line').first().boundingBox(), x = l.x + l.width / 2;
+  await p.mouse.move(x, box.y + 200); await p.mouse.down(); await p.mouse.move(x + 60, box.y + 200, { steps: 4 }); await p.mouse.move(box.x + box.width * .378, box.y + 200, { steps: 4 }); await p.mouse.up();
+  same(await row('101-204'), ['101-204 Konstruktionslægte', '45 x 95 mm', '24 stk', '89,00', '2.136,00'], 'a line moved');
+  await p.click('[data-a="undo"]');
+  const n = (await cells()).length, i = (await cells()).findIndex(r => r.includes('E-mail: martin@eksempel.invalid'));
+  await p.hover(`tr[data-r="${i}"]`); await p.click(`tr[data-r="${i}"] [data-row="up"]`);
+  same([(await cells()).length, (await cells())[i - 1][0]], [n - 1, 'Demovej 12, 8000 Aarhus C E-mail: martin@eksempel.invalid'], 'rows joined');
+  await p.click(`tr[data-r="${i - 1}"] [data-row="own"]`); same((await cells()).length, n, 'rows separated');
+  await p.click(`tr[data-r="${i}"] [data-row="up"]`);
+  const shown = await cells(), xl = await saveSheet(p);
+  const ws = XLSX.read(xl.buf, { cellNF: true }).Sheets.PDF, saved = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false });
+  same(saved.map(r => r.map(v => (typeof v === 'number' ? '#' : v))), shown.map(r => r.map(v => (/^-?[\d.]+,\d\d$/.test(v) ? '#' : v))), 'the file');
+  const amount = Object.values(ws).find(c => c && c.v === 2136); assert(amount && amount.z === '#,##0.00', 'the amount should be shown with two decimals: ' + JSON.stringify(amount));
+  await p.waitForSelector('.xl', { state: 'detached' });
+  // the window opens again with the changes
+  await p.click('.row.done .adjust'); await p.waitForSelector('.xl[open] .xl-table tbody tr'); same((await cells()).length, n - 1, 'opened again');
+  await p.click('[data-a="close"]');
+  await done(p);
+});
+
+await test('several PDFs to Excel are asked about once, and each can be adjusted afterwards', async () => {
+  const p = await page('/pdf-to-excel/');
+  await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
+  await p.click('.opt-dialog [value="ok"]');
+  await p.waitForFunction(() => document.querySelectorAll('.row.done .adjust').length === 2, null, { timeout: 30000 });
+  assert(!(await p.$('.xl')), 'the window should not open by itself');
+  await p.locator('.row.done .adjust').first().click(); await p.waitForSelector('.xl[open] .xl-paper canvas'); await p.keyboard.press('Escape'); await p.waitForSelector('.xl', { state: 'detached' });
+  await done(p);
+});
+
+await test('PDF to Excel reads a scanned table that lies a little crooked', async () => {
+  const XLSX = (await import('xlsx')).default, s = await browser.newPage({ viewport: { width: 1240, height: 700 } });
+  const rows = [['Varenr.', 'Beskrivelse', 'Antal', 'Beløb'], ['A-204', 'Konstruktionslægte 45 x 95 mm', '24', '2.136,00'], ['B-118', 'Gipsplade 13 mm', '10', '1.895,50'], ['C-410', 'Montageskruer', '4', '676,00'], ['D-077', 'Isolering 95 mm', '8', '12.000,00']];
+  await s.setContent(`<body style="margin:0;background:#fff"><table style="font:26px Arial;margin:70px;width:1080px;transform:rotate(.8deg)">${rows.map(r => `<tr>${r.map((c, i) => `<td style="padding:12px 8px;text-align:${i > 1 ? 'right' : 'left'}">${c}</td>`).join('')}</tr>`).join('')}</table></body>`);
+  const png = await s.screenshot(); await s.close();
+  const d = await PDFDocument.create(), pg = d.addPage([595, 336]); pg.drawImage(await d.embedPng(png), { x: 0, y: 0, width: 595, height: 336 });
+  const p = await page('/da/pdf-til-excel/'); await p.setInputFiles('#fileInput', file('scan.pdf', Buffer.from(await d.save())));
+  const xl = await saveSheet(p), got = XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true });
+  same(got, [rows[0], ['A-204', 'Konstruktionslægte 45 x 95 mm', 24, 2136], ['B-118', 'Gipsplade 13 mm', 10, 1895.5], ['C-410', 'Montageskruer', 4, 676], ['D-077', 'Isolering 95 mm', 8, 12000]]);
+  assert(/OCR/.test(await p.innerText('.row.done')), 'the result should say that it was read with OCR');
+  await done(p);
 });
 
 await test('a browser too old for the PDF reader gets a clear message', async () => {
