@@ -322,8 +322,9 @@ async function toPDF(file, progress = () => {}, dpi = 200) {
     page.drawImage(img, { x: 0, y: 0, width: list[i].w, height: list[i].h });
     const k = dpi / 72;
     for (const w of words) {
-      const t = w.t.replace(/[^\x20-\x7e -ÿ]/g, '?'), size = w.size / k;
+      const t = w.t.replace(/[^\x20-\x7e -ÿ]/g, '?'); let size = w.size / k;
       if (!t.trim() || size < 1) continue;
+      size *= Math.min(1, w.w / k / helv.widthOfTextAtSize(t, size)); // no wider than the drawn word, so the gap after it is still read as a space
       try { page.drawText(t, { x: w.x / k, y: list[i].h - w.y / k, size, font: helv, opacity: 0 }); } catch (e) {}
     }
     canvas.width = canvas.height = 0;

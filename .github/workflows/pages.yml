@@ -1,5 +1,7 @@
-# Builds the site and publishes it to GitHub Pages on every push to main.
-# The pages in docs/ are made here (npm run pages), so they are not kept in git.
+# Tests every pull request. On every push to main: tests, builds the site and publishes it to GitHub Pages.
+# Nothing is published if a test fails.
+# The pages in docs/ are made here and the libraries copied from npm (npm run build), so an updated
+# version in package-lock.json is what gets published.
 # The deploy may wait 30 minutes (GitHub's automatic deploy gives up after 10), and
 # "Run workflow" on the Actions tab publishes again without an empty commit.
 # Needs: Settings → Pages → Build and deployment → Source: "GitHub Actions".
@@ -7,16 +9,34 @@ name: Publish site
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
-concurrency:
-  group: pages
-  cancel-in-progress: false
 jobs:
+  test:
+    runs-on: ubuntu-24.04 # Playwright does not support the newest Ubuntu yet
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm test
   publish:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
@@ -29,7 +49,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run pages
+      - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

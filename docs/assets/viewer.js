@@ -63,8 +63,8 @@ async function open(file, handle) {
 async function load(t) {
   try {
     await app().lib('pdfjs');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.js';
-    t.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await t.file.arrayBuffer()), isEvalSupported: false }).promise;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.mjs';
+    t.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await t.file.arrayBuffer()), ...app().PDF_OPTS }).promise;
   } catch (e) {
     if (!tabs.includes(t)) return;
     t.locked = e && e.name === 'PasswordException'; t.failed = true;
@@ -72,7 +72,7 @@ async function load(t) {
     if (t === V) head();
     return;
   }
-  if (!tabs.includes(t)) { t.pdf.destroy(); return; }
+  if (!tabs.includes(t)) { t.pdf.loadingTask.destroy(); return; }
   try { const f = await t.pdf.getFieldObjects(); t.forms = !!(f && Object.keys(f).length); } catch (e) { t.forms = false; }
   if (t === V) head();
   await layout(t);
@@ -107,7 +107,7 @@ function closeTab(id) {
   const i = tabs.findIndex(x => x.id === id); if (i < 0) return;
   const t = tabs[i];
   if (t.io) t.io.disconnect();
-  if (t.pdf) t.pdf.destroy();
+  if (t.pdf) t.pdf.loadingTask.destroy();
   t.body.remove(); tabs.splice(i, 1);
   if (!tabs.length) { close(); return; }
   if (t === V) show(tabs[Math.min(i, tabs.length - 1)].id); else strip();
@@ -156,7 +156,7 @@ async function refresh(t) {
   if (!f || f.lastModified === t.mod) return;
   t.file = f; t.mod = f.lastModified;
   if (t.io) t.io.disconnect();
-  if (t.pdf) { t.pdf.destroy(); t.pdf = null; }
+  if (t.pdf) { t.pdf.loadingTask.destroy(); t.pdf = null; }
   t.failed = false;
   t.body.innerHTML = `<p class="vw-loading">${esc(T('vw.loading'))}</p>`;
   if (t === V) head();
@@ -206,9 +206,9 @@ async function draw(t, pg) {
   pg.appendChild(c);
   // The text layer: invisible text on top of the picture, so it can be selected, copied and found.
   try {
-    const tl = document.createElement('div'); tl.className = 'textLayer'; tl.style.setProperty('--scale-factor', vp.scale);
+    const tl = document.createElement('div'); tl.className = 'textLayer'; tl.style.setProperty('--total-scale-factor', vp.scale);
     pg.appendChild(tl);
-    await pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport: vp }).promise;
+    await new pdfjsLib.TextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport: vp }).render();
   } catch (e) { /* a page without text is just a picture */ }
 }
 function zoom(d) {
@@ -243,7 +243,7 @@ async function print() {
 }
 
 function close() {
-  tabs.forEach(t => { if (t.io) t.io.disconnect(); if (t.pdf) t.pdf.destroy(); });
+  tabs.forEach(t => { if (t.io) t.io.disconnect(); if (t.pdf) t.pdf.loadingTask.destroy(); });
   tabs = []; V = null;
   const el = $('#viewer'); if (el) el.remove();
   const b = $('#vwBack'); if (b) b.remove();
