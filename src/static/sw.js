@@ -40,7 +40,8 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
+    // Offline and this page was never visited: the front page in the same language if it is stored, otherwise the English one.
+    }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('/' + new URL(req.url).pathname.split('/')[1] + '/')).then(r => r || caches.match('index.html'))));
     return;
   }
   // How-to videos stream straight from the server (range requests), and are not stored for offline use.

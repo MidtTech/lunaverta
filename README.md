@@ -2,7 +2,7 @@
 
 **Convert and edit files without uploading them.** A free PDF editor and file converter that runs entirely in your browser: [lunaverta.com](https://lunaverta.com)
 
-![LunaVerta: drop a file, pick a format from the ring, save the result](media/demo.gif)
+![LunaVerta: try the tools on a sample quote, choose a file, pick what it should become, save the result](media/demo.gif)
 
 Most online converters send your file to their server, process it there and send it back. LunaVerta doesn't have a server that receives files. Everything happens in your browser, on your own device, so contracts, payslips, ID cards and medical letters never leave it. No account, no cookies, no tracking, no ads, and it keeps working offline.
 
@@ -81,7 +81,8 @@ scripts/
   guides*.mjs         the guides, adapted to each country (guides-local.mjs: guides in one language only)
   business.mjs        the "For business" page in every language
   tool-keywords.mjs   other words people search tools by (for the tool search)
-  make-share-images.mjs  the share images in docs/og (run after renaming a tool or guide)
+  demo.mjs            the made-up quote on the front page that shows what the tools do
+  make-share-images.mjs  the share images in docs/og (run after renaming a tool or guide, or changing the look)
   vendor.mjs          copies the libraries from node_modules into docs/vendor
 tests/smoke.mjs       end-to-end tests in a real browser
 ```

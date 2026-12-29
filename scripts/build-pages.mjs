@@ -127,7 +127,7 @@ ${L.facts.map(([k, v], i) => `      <div><dt>${esc(k)}</dt><dd>${i === last ? `<
 // Short how-to videos (English voice, subtitles in every language), shown on their tool pages.
 const VIDEO_FOR = { 'extract-pages': 'extract', 'crop-image': 'crop', 'scan-to-pdf': 'scan', 'edit-pdf': 'edit', 'remove-prices': 'redact', 'redact-pdf': 'redact', 'sign-pdf': 'sign', 'merge-pdf': 'merge' };
 // Share image: the page's own one (docs/og/<lang>/<name>.jpg, made by make-share-images.mjs) when it exists, otherwise the site's
-const ogFor = (lang, name) => { try { return `${SITE}/og/${lang}/${name}.jpg?v=` + createHash('sha1').update(readFileSync(`docs/og/${lang}/${name}.jpg`)).digest('hex').slice(0, 8); } catch (e) { return SITE + (lang === 'da' ? '/og-da.png' : '/og.png') + '?v=2'; } };
+const ogFor = (lang, name) => { try { return `${SITE}/og/${lang}/${name}.jpg?v=` + createHash('sha1').update(readFileSync(`docs/og/${lang}/${name}.jpg`)).digest('hex').slice(0, 8); } catch (e) { return SITE + (lang === 'da' ? '/og-da.png' : '/og.png') + '?v=3'; } };
 // a short fingerprint of each video file, so a changed video is fetched afresh instead of an old copy kept in the browser
 const vv = f => { try { return '?v=' + createHash('sha1').update(readFileSync('docs/videos/' + f)).digest('hex').slice(0, 8); } catch (e) { return ''; } };
 function videoFigure(lang, key, caption) {
@@ -230,7 +230,7 @@ function render(lang, page) {
   const vals = {
     LANG: lang, TITLE: esc(page.title), DESC: esc(page.desc), CANONICAL: page.url, HOME: path(lang),
     ALTERNATES: [...LANGS.map(L => `<link rel="alternate" hreflang="${L}" href="${page.alts[L]}">`), `<link rel="alternate" hreflang="x-default" href="${page.alts.en}">`].join('\n'),
-    OG_IMAGE: page.tool ? ogFor(lang, page.tool.slug[lang]) : SITE + (lang === 'da' ? '/og-da.png' : '/og.png') + '?v=2',
+    OG_IMAGE: ogFor(lang, page.tool ? page.tool.slug[lang] : 'home'),
     OG_LOCALE: META[lang].og, OG_LOCALE_ALT: LANGS.filter(L => L !== lang).map(L => META[L].og).join('">\n<meta property="og:locale:alternate" content="'),
     LANG_MENU: langMenu(lang, page), LANG_STRINGS: extra(lang) ? `\n<script src="/assets/strings-${lang}.js"></script>` : '',
     JSONLD: jsonLd(lang, page, faq.items).replace(/</g, '\\u003c'),
@@ -266,7 +266,7 @@ function guideHtml(lang, g, main, ld, script = '', cls = 'guide') {
   const vals = {
     LANG: lang, TITLE: esc(g.title), DESC: esc(g.desc), CANONICAL: SITE + g.path, HOME: path(lang), TOOLS_URL: path(lang) + '#h-tools',
     ALTERNATES: [...has.map(L => `<link rel="alternate" hreflang="${L}" href="${SITE + alts[L]}">`), `<link rel="alternate" hreflang="x-default" href="${SITE + (alts.en || alts[lang])}">`].join('\n'),
-    OG_IMAGE: g.og ? ogFor(lang, g.og) : SITE + (lang === 'da' ? '/og-da.png' : '/og.png') + '?v=2', OG_LOCALE: META[lang].og, OG_LOCALE_ALT: (has.length > 1 ? has : GLANGS).filter(L => L !== lang).map(L => META[L].og).join('">\n<meta property="og:locale:alternate" content="'),
+    OG_IMAGE: ogFor(lang, g.og || 'home'), OG_LOCALE: META[lang].og, OG_LOCALE_ALT: (has.length > 1 ? has : GLANGS).filter(L => L !== lang).map(L => META[L].og).join('">\n<meta property="og:locale:alternate" content="'),
     LANG_MENU: langMenuHtml(lang, GLANGS, L => alts[L] || gPath(L)),
     JSONLD: JSON.stringify({ '@context': 'https://schema.org', '@graph': [org, ...ld] }).replace(/</g, '\\u003c'),
     COFFEE: '', GUIDES_URL: gPath(lang), BUSINESS_URL: path(lang, BUSINESS[lang].slug), VERSION: '{{VERSION}}', BUILD_DATE: '{{BUILD_DATE}}'

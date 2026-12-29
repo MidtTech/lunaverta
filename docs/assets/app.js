@@ -4050,7 +4050,7 @@ if ($('clearAll')) $('clearAll').onclick = async () => {
   document.querySelector('.draft-bar')?.remove();
   try { indexedDB.deleteDatabase('lunaverta-draft'); } catch (e) {}
   try { if ('caches' in window) caches.delete('lunaverta-share'); } catch (e) {}
-  if (a.saved) try { ['lunaverta-signatures', 'lunaverta-templates', 'lunaverta-mk-rules', 'lunaverta-recent', 'lunaverta-last'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  if (a.saved) try { ['lunaverta-signatures', 'lunaverta-templates', 'lunaverta-mk-rules', 'lunaverta-recent', 'lunaverta-last', 'lunaverta-last-target'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
   toast(T('clear.done'), true);
 };
 })();
