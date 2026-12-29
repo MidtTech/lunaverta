@@ -24,7 +24,6 @@ let uid = 0;
 
 async function loadPdfJs(file) {
   await app().lib('pdfjs');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.mjs';
   try { return await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...app().PDF_OPTS }).promise; }
   catch (e) { throw new Error(T(e && e.name === 'PasswordException' ? 'err.pdf.locked' : 'err.pdf.read')); }
 }
@@ -54,7 +53,7 @@ function build() {
       <button class="btn sm" type="button" id="edKeep"></button>
       <button class="btn sm danger" type="button" id="edDiscard"></button>
     </div>
-    <div class="ed-body" id="edBody"></div>
+    <div class="ed-body" id="edBody" tabindex="0" role="group" aria-labelledby="edTitle"></div>
     <input type="file" id="edAddInput" accept=".pdf,application/pdf" multiple hidden>`;
   document.body.appendChild(el);
   document.documentElement.classList.add('ed-open');
@@ -182,7 +181,10 @@ function renderGrid() {
 // All pages are shown one under the other, so you can scroll through the PDF
 // and edit any page. Pages are drawn when they come near the screen and let go
 // again when far away, so long PDFs stay light.
-function openPage(id) { S.view = 'page'; S.current = id; S.adding = false; buildPages(id); }
+function openPage(id) { S.view = 'page'; S.current = id; S.adding = false; buildPages(id); const pg = S.pages.find(p => p.id === id); if (pg) pageLines(pg).catch(() => {}); }
+// A line that starts where other lines on the page start stands at a margin. It is not a centred line,
+// even when the margins happen to be equally wide (as in most letters and contracts).
+function atMargin(pg, x) { const ls = textCache.get(pg.doc + ':' + pg.index); if (!ls) return false; let n = 0; for (const l of ls) { const p = l.pos.find(Boolean); if (p && Math.abs(p[0] - x) < 1.5 && ++n >= 3) return true; } return false; }
 function showGrid() {
   S.adding = false; S.editing = false; S.redacting = false; S.marking = false; S.justDone = false;
   const f = $('#edFinish'); if (f) f.remove();
@@ -321,7 +323,7 @@ async function buildPages(startId) {
     const vp = page.getViewport({ scale, rotation: rot });
     const wrap = document.createElement('div');
     wrap.className = 'ed-stage-wrap'; wrap.dataset.id = pg.id;
-    wrap.innerHTML = `<div class="ed-stage" aria-label="${esc(T('ed.page', { n: live.indexOf(pg) + 1 }))}"><canvas></canvas><div class="ed-layer"></div></div>`;
+    wrap.innerHTML = `<div class="ed-stage" role="group" aria-label="${esc(T('ed.page', { n: live.indexOf(pg) + 1 }))}"><canvas></canvas><div class="ed-layer"></div></div>`;
     const stage = wrap.firstChild;
     stage.style.width = vp.width + 'px'; stage.style.height = vp.height + 'px';
     const cv = stage.querySelector('canvas'); cv.width = cv.height = 0; cv.style.width = vp.width + 'px'; cv.style.height = vp.height + 'px';
@@ -343,7 +345,7 @@ async function buildPages(startId) {
   const onScroll = () => {
     if (ticking) return; ticking = true;
     requestAnimationFrame(() => {
-      ticking = false;
+      ticking = false; if (!S) return; // closed in the meantime
       const mid = body.getBoundingClientRect().top + body.clientHeight / 2;
       for (const v of views.values()) {
         const r = v.wrap.getBoundingClientRect();
@@ -413,12 +415,18 @@ function addTextAt(v, e) {
   // placing a signature: it goes where the page was clicked, 150 points wide
   if (S.placing && (e.target === v.layer || e.target.classList.contains('ed-seg'))) {
     const r = v.layer.getBoundingClientRect(), [px, py] = v.vp.convertToPdfPoint(e.clientX - r.left, e.clientY - r.top);
-    const w = 150, h = w * S.placing.ratio;
-    const im = { id: ++uid, pageId: v.pg.id, x: px - w / 2, y: py - h / 2, w, h, src: S.placing.src };
+    // On a page that is shown turned (scans often are) the picture is 150 points wide as it is seen, and it is
+    // remembered which way is up, so it is saved the way it looks here and not lying on its side.
+    const turnOf = o => (((o && o.vp ? o.vp.rotation : 0) % 360) + 360) % 360, rot = turnOf(v), seen = [150, 150 * S.placing.ratio];
+    const [w, h] = rot % 180 ? [seen[1], seen[0]] : seen;
+    const im = { id: ++uid, pageId: v.pg.id, x: px - w / 2, y: py - h / 2, w, h, src: S.placing.src, rot };
     S.images.push(im);
     // "every page": the same spot on all the other pages too (each one can be moved on its own afterwards)
     if (S.placing.all) {
-      for (const pg of S.pages) if (!pg.deleted && pg.id !== v.pg.id) S.images.push({ ...im, id: ++uid, pageId: pg.id });
+      for (const pg of S.pages) if (!pg.deleted && pg.id !== v.pg.id) {
+        const o = S.pv.views.get(pg.id), orot = o && o.vp ? turnOf(o) : rot, flip = orot % 180 !== rot % 180; // a page turned another way gets it its own way up
+        S.images.push({ ...im, id: ++uid, pageId: pg.id, rot: orot, w: flip ? im.h : im.w, h: flip ? im.w : im.h });
+      }
       for (const o of S.pv.views.values()) if (o !== v && o.drawn) { o.job++; fillLayer(o); }
     }
     S.dirty = true; placingMode(false); sigBox(v, im); setHint();
@@ -773,7 +781,7 @@ function makeBlock(v, runs) {
   SNAPS.set(id, snap.toDataURL('image/png'));
   S.blocks.push({ id, pageId: pg.id, x: src.x1, top: src.y2, w: src.x2 - src.x1, h: src.y2 - src.y1, src, retype: false, size, lh: lh / size, text, orig: text, font, cssName: fam, ink: c.ink,
     // one line stays one line; centred text stays centred
-    single: rows.length === 1, align: Math.abs((x + right) / 2 - (page.view[0] + page.view[2]) / 2) < size * 1.5 && right - x < (page.view[2] - page.view[0]) * .8 ? 'center' : 'left', cx: (x + right) / 2 });
+    single: rows.length === 1, align: Math.abs((x + right) / 2 - (page.view[0] + page.view[2]) / 2) < size * 1.5 && right - x < (page.view[2] - page.view[0]) * .8 && !atMargin(pg, x) ? 'center' : 'left', cx: (x + right) / 2 });
   S.dirty = true; v.job++; fillLayer(v).then(() => { const el = v.layer.querySelector(`.ed-block[data-id="${id}"]`); if (el) el.focus(); });
   updateFinish();
 }
@@ -907,6 +915,9 @@ function wrapBlock(b, width, text) {
 const draftDb = () => new Promise((ok, no) => { const r = indexedDB.open('lunaverta-draft', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 async function draftDo(fn) { const db = await draftDb(); try { return await new Promise((ok, no) => { const tx = db.transaction('d', 'readwrite'), st = tx.objectStore('d'); let out; const r = fn(st); if (r) r.onsuccess = () => { out = r.result; }; tx.oncomplete = () => ok(out); tx.onerror = tx.onabort = () => no(tx.error); }); } finally { db.close(); } }
 let draftFiles = 0, draftTimer = 0;
+// The PDFs are kept as plain bytes with their names: a private window in Safari refuses to keep a File in IndexedDB.
+const draftFile = async f => ({ name: f.name, type: f.type, lastModified: f.lastModified, buf: await f.arrayBuffer() });
+const fromDraft = f => f instanceof Blob ? f : new File([f.buf], f.name, { type: f.type, lastModified: f.lastModified }); // a File: kept by an earlier version
 function keepDraft() {
   if (!S || H.i <= 0 || !window.indexedDB) return;
   clearTimeout(draftTimer);
@@ -914,7 +925,8 @@ function keepDraft() {
     if (!S) return;
     try {
       const docs = S.docs.length;
-      if (docs !== draftFiles) { await draftDo(st => st.put(S.docs.map(d => d.file), 'files')); draftFiles = docs; }
+      if (docs !== draftFiles) { const kept = await Promise.all(S.docs.map(d => draftFile(d.file))); await draftDo(st => st.put(kept, 'files')); draftFiles = docs; }
+      if (!S) return;
       await draftDo(st => st.put({ when: Date.now(), names: S.docs.map(d => d.file.name), state: snap(), view: S.view, current: S.current }, 'state'));
     } catch (e) { /* storage full or blocked (private mode): editing goes on without a copy */ }
   }, 800);
@@ -924,7 +936,7 @@ async function resume() {
   let files, d;
   try { files = await draftDo(st => st.get('files')); d = await draftDo(st => st.get('state')); } catch (e) { files = null; }
   if (!files || !d) { app().toast(T('draft.gone')); dropDraft(); return; }
-  await open(files);
+  await open(files.map(fromDraft));
   if (!S) return;
   const o = JSON.parse(d.state);
   H.quiet = true;
@@ -1616,7 +1628,7 @@ async function insertBlank(after) {
 const STAMP_COLORS = { red: '#c62828', blue: '#1f4fb8', green: '#1b7a3c', grey: '#555b66' };
 function stampImage(text, color, withDate) {
   const c = document.createElement('canvas'), ctx = c.getContext('2d'), fs = 64;
-  const lines = [text.toUpperCase()]; if (withDate) lines.push(new Date().toLocaleDateString({ da: 'da-DK', sv: 'sv-SE', no: 'nb-NO', de: 'de-DE' }[window.LV && window.LV.lang] || 'en-GB'));
+  const lines = [text.toUpperCase()]; if (withDate) lines.push(new Date().toLocaleDateString(dateLang()));
   ctx.font = `800 ${fs}px Arial, Helvetica, sans-serif`;
   const w = Math.max(...lines.map((l, i) => { ctx.font = `${i ? 600 : 800} ${i ? fs * .45 : fs}px Arial, Helvetica, sans-serif`; return ctx.measureText(l).width; })) + 60;
   const h = fs + 44 + (withDate ? fs * .55 : 0);
@@ -1687,7 +1699,11 @@ function openStamps(startTab) {
   };
   d.addEventListener('close', () => d.remove());
   d.showModal();
-  if (startTab) { const b = d.querySelector(`[data-tab="${startTab}"]`); if (b) b.click(); }
+  if (startTab) { const b = d.querySelector(`[data-tab="${startTab}"]`); if (b) { b.click(); b.focus(); } }
+  // Whoever comes for a watermark or page numbers, or fills in how they should look, wants them on the pages
+  if (startTab === 'wm') f.won.checked = true;
+  if (startTab === 'nums') f.non.checked = true;
+  for (const [pane, box] of [['wm', f.won], ['nums', f.non]]) d.querySelector(`[data-pane="${pane}"]`).addEventListener('input', e => { if (e.target !== box) box.checked = true; });
 }
 function numText(fmt, n, total) {
   return fmt === 'page' ? T('stamp.f.page', { n }) : fmt === 'pageof' ? T('stamp.f.pageof', { n, total }) : fmt === 'slash' ? `${n} / ${total}` : String(n);
@@ -1796,24 +1812,30 @@ async function drawExtras(out, page, pg, i, total, fonts) {
     }
     if (m.type === 'note') {
       page.drawRectangle({ x: m.x1, y: m.y1, width: m.x2 - m.x1, height: m.y2 - m.y1, color: rgb(1, .96, .66), borderColor: hex(MARK_COLORS[m.color] || '#ffd400'), borderWidth: 1 });
-      const words = (m.text || '').replace(app().WIN_ANSI, '?').split(/(\s+)/), lines = [];
+      const words = (m.text || '').replace(/[^\s]/g, ch => ch.replace(app().WIN_ANSI, '?')).split(/(\s+)/), lines = [];
       let cur = '';
-      for (const part of words) { if (part === '\n' || /\n/.test(part)) { lines.push(cur); cur = ''; continue; } const t = cur + part; if (fonts.reg.widthOfTextAtSize(t, 10) > m.x2 - m.x1 - 8 && cur) { lines.push(cur); cur = part.trimStart(); } else cur = t; }
+      // the note's text is laid out in the box as it is seen, so on a turned page it still reads the right way up
+      const nr = ((page.getRotation().angle % 360) + 360) % 360, bw = nr % 180 ? m.y2 - m.y1 : m.x2 - m.x1, bh = nr % 180 ? m.x2 - m.x1 : m.y2 - m.y1;
+      const spot = (lx, ly) => nr === 90 ? [m.x2 - ly, m.y1 + lx] : nr === 180 ? [m.x2 - lx, m.y2 - ly] : nr === 270 ? [m.x1 + ly, m.y2 - lx] : [m.x1 + lx, m.y1 + ly];
+      for (const part of words) { if (part === '\n' || /\n/.test(part)) { lines.push(cur); cur = ''; continue; } const t = cur + part; if (fonts.reg.widthOfTextAtSize(t, 10) > bw - 8 && cur) { lines.push(cur); cur = part.trimStart(); } else cur = t; }
       lines.push(cur);
-      lines.forEach((l, k) => { const y = m.y2 - 14 - k * 12; if (y > m.y1 + 2) page.drawText(l, { x: m.x1 + 4, y, size: 10, font: fonts.reg, color: rgb(.15, .15, .15) }); });
+      lines.forEach((l, k) => { const ly = bh - 14 - k * 12; if (ly > 2) { const [x, y] = spot(4, ly); page.drawText(l, { x, y, size: 10, font: fonts.reg, color: rgb(.15, .15, .15), rotate: degrees(nr) }); } });
     }
   }
   const { width: W, height: Hh, x: X0, y: Y0 } = page.getMediaBox();
+  // The watermark and the page number go on the page as it is shown: a page that is turned (scans often are)
+  // gets them across its visible middle and along its visible bottom, reading the right way up.
+  const rot = ((page.getRotation().angle % 360) + 360) % 360, VW = rot % 180 ? Hh : W, VH = rot % 180 ? W : Hh;
+  const toPage = (vx, vy) => { const [px, py] = rot === 90 ? [W - vy, vx] : rot === 180 ? [W - vx, Hh - vy] : rot === 270 ? [vy, Hh - vx] : [vx, vy]; return [X0 + px, Y0 + py]; };
   if (S.watermark) {
     const wm = S.watermark, text = wm.text.replace(app().WIN_ANSI, '?'), size = Math.min(W, Hh) * .16, tw = fonts.bold.widthOfTextAtSize(text, size);
-    const a = Math.PI / 4, cx = X0 + W / 2, cy = Y0 + Hh / 2;
-    page.drawText(text, { x: cx - Math.cos(a) * tw / 2 + Math.sin(a) * size * .35, y: cy - Math.sin(a) * tw / 2 - Math.cos(a) * size * .35, size, font: fonts.bold, color: hex(STAMP_COLORS[wm.color]), opacity: wm.opacity, rotate: degrees(45) });
+    const a = Math.PI / 4, [x, y] = toPage(VW / 2 - Math.cos(a) * tw / 2 + Math.sin(a) * size * .35, VH / 2 - Math.sin(a) * tw / 2 - Math.cos(a) * size * .35);
+    page.drawText(text, { x, y, size, font: fonts.bold, color: hex(STAMP_COLORS[wm.color]), opacity: wm.opacity, rotate: degrees(45 + rot) });
   }
   if (S.pageNums) {
     const p = S.pageNums, text = numText(p.fmt, i + p.start, total - 1 + p.start).replace(app().WIN_ANSI, '?'), size = 10, tw = fonts.reg.widthOfTextAtSize(text, size);
-    const x = p.pos.endsWith('c') ? X0 + (W - tw) / 2 : p.pos.endsWith('r') ? X0 + W - 36 - tw : X0 + 36;
-    const y = p.pos.startsWith('b') ? Y0 + 22 : Y0 + Hh - 30;
-    page.drawText(text, { x, y, size, font: fonts.reg, color: rgb(.3, .3, .3) });
+    const [x, y] = toPage(p.pos.endsWith('c') ? (VW - tw) / 2 : p.pos.endsWith('r') ? VW - 36 - tw : 36, p.pos.startsWith('b') ? 22 : VH - 30);
+    page.drawText(text, { x, y, size, font: fonts.reg, color: rgb(.3, .3, .3), rotate: degrees(rot) });
   }
 }
 
@@ -1917,18 +1939,20 @@ function openSign() {
   d.addEventListener('close', () => d.remove());
   d.showModal();
 }
+// Dates the way the page's language writes them.
+const dateLang = () => ({ da: 'da-DK', sv: 'sv-SE', no: 'nb-NO', de: 'de-DE', es: 'es-ES', fr: 'fr-FR' }[window.LV && window.LV.lang] || 'en-GB');
 // The signature with today's date written under it, in the page's language (the saved signature stays without it).
 function withDate(src) {
   return new Promise(resolve => {
     const im = new Image();
     im.onload = () => {
-      const day = new Date().toLocaleDateString({ da: 'da-DK', sv: 'sv-SE', no: 'nb-NO', de: 'de-DE' }[window.LV && window.LV.lang] || 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+      const day = new Date().toLocaleDateString(dateLang(), { day: 'numeric', month: 'long', year: 'numeric' });
       const fs = Math.max(18, Math.round(im.height * 0.24)), c = document.createElement('canvas'), x = c.getContext('2d');
-      x.font = `${fs}px "IBM Plex Sans", Helvetica, Arial, sans-serif`;
+      x.font = `${fs}px "Albert Sans", Helvetica, Arial, sans-serif`;
       const tw = Math.ceil(x.measureText(day).width);
       c.width = Math.max(im.width, tw + 8); c.height = im.height + Math.round(fs * 1.5);
       x.drawImage(im, 0, 0);
-      x.font = `${fs}px "IBM Plex Sans", Helvetica, Arial, sans-serif`; x.fillStyle = '#0b1a5c'; x.textBaseline = 'alphabetic';
+      x.font = `${fs}px "Albert Sans", Helvetica, Arial, sans-serif`; x.fillStyle = '#0b1a5c'; x.textBaseline = 'alphabetic';
       x.fillText(day, 4, im.height + Math.round(fs * 1.1));
       resolve(c.toDataURL('image/png'));
     };
@@ -1962,11 +1986,14 @@ function sigBox(v, im) {
     if (e.target.closest('.ed-box-x')) return;
     e.preventDefault(); e.stopPropagation();
     const resize = e.target.classList.contains('ed-img-size');
-    const start = { x: e.clientX, y: e.clientY, im: { ...im } }, k = 1 / v.scale;
+    // Worked out on the page as it is shown, then turned into the page's own measure: right whichever way the page is turned.
+    const start = { x: e.clientX, y: e.clientY, im: { ...im } }, vp = v.vp;
+    const [a1, b1, a2, b2] = app().viewRect(vp, [im.x, im.y, im.x + im.w, im.y + im.h]), left = Math.min(a1, a2), top = Math.min(b1, b2), vw = Math.abs(a2 - a1), vh = Math.abs(b2 - b1);
+    const setBox = (l, t, w, h) => { const [p1, q1] = vp.convertToPdfPoint(l, t), [p2, q2] = vp.convertToPdfPoint(l + w, t + h); im.x = Math.min(p1, p2); im.y = Math.min(q1, q2); im.w = Math.abs(p2 - p1); im.h = Math.abs(q2 - q1); };
     const move = ev => {
-      const dx = (ev.clientX - start.x) * k, dy = (ev.clientY - start.y) * k;
-      if (resize) { const vb = v.vp.viewBox, ratio = start.im.h / start.im.w; let w = Math.max(20, start.im.w + dx); w = Math.min(w, vb[2] - start.im.x, (start.im.y + start.im.h - vb[1]) / ratio); const h = w * ratio; im.w = w; im.h = h; im.y = start.im.y + start.im.h - h; }
-      else { im.x = start.im.x + dx; im.y = start.im.y - dy; }
+      const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+      if (resize) { const w = Math.min(Math.max(20 * v.scale, vw + dx), vp.width - left, (vp.height - top) * vw / vh); setBox(left, top, w, w * vh / vw); }
+      else setBox(left + dx, top + dy, vw, vh);
       S.dirty = true; place();
     };
     const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
@@ -2387,7 +2414,7 @@ async function openFind() {
   // numbers (not the whole list), so documents with thousands of hits stay responsive.
   const status2 = () => {
     const open = F.hits.filter(h => !h.done), pages = new Set(open.map(h => h.n)).size;
-    status.textContent = !F.active.size ? T('find.pick') : F.hits.length ? T('find.count', { n: open.length }) + (open.length ? ' ' + T('find.pages', { n: pages }) : '') : T('find.none');
+    status.textContent = F.noText ? T('find.noText') : !F.active.size ? T('find.pick') : F.hits.length ? T('find.count', { n: open.length }) + (open.length ? ' ' + T('find.pages', { n: pages }) : '') : T('find.none');
   };
   let heads = new Map();
   const headState = n => {
@@ -2589,6 +2616,8 @@ async function openFind() {
     if (!S || S.find !== F) return;
     drawCats();
   }
+  // A scan is pictures of pages: there is no text to find, and the visitor should know why nothing turned up
+  { let any = false; for (const pg of S.pages.filter(p => !p.deleted)) { if ((await pageLines(pg)).some(l => l.str.trim())) { any = true; break; } if (!S || S.find !== F) return; } F.noText = !any; }
   update();
   // a saved template for this sender is used straight away
   const keys = await docKeys(), tpl = loadTpls().find(t => t.keys && t.keys.some(k => keys.includes(k)));
@@ -2787,7 +2816,7 @@ async function save(opt) {
       for (const [name, v] of Object.entries(S.values)) {
         try {
           const f = form.getField(name);
-          if (f instanceof PDFTextField) f.setText(String(v || '').replace(app().WIN_ANSI, '?'));
+          if (f instanceof PDFTextField) f.setText(String(v || '').replace(/[^\n]/g, ch => ch.replace(app().WIN_ANSI, '?'))); // a line break in a field with several lines stays
           else if (f instanceof PDFCheckBox) v ? f.check() : f.uncheck();
           else if (f instanceof PDFRadioGroup) {
             // The page shows each button's own "on" name; pick the button with that name.
@@ -2843,6 +2872,7 @@ async function save(opt) {
       // Changed lines: the old letters are taken out of the page. Where that
       // isn't possible, the old line is covered with its background colour.
       const eds = S.edits.filter(x => x.pageId === pg.id && x.text !== x.orig);
+      if (eds.length) await pageLines(pg).catch(() => {}); // where the page's lines start, to tell a margin from a centred line
       const boxList = S.boxes.filter(b => b.pageId === pg.id);
       const boxes = boxList.map(b => [b.x1, b.y1, b.x2, b.y2, !!b.found]);
       let how = eds.map(() => 'failed');
@@ -2881,7 +2911,7 @@ async function save(opt) {
           const L = window.LVPdfText, fb = await fontFor(ed.font), notAnsi = new RegExp(app().WIN_ANSI.source);
           const t2 = [...ed.text].map(ch => L.canDraw(own, ch) || !notAnsi.test(ch) ? ch : '?').join('');
           const tw = L.measure(own, fb, t2, ed.size), mid = ed.x + ed.w / 2;
-          const centred = Math.abs(mid - (mb.x + mb.width / 2)) < mb.width * .03 && ed.w < mb.width * .8;
+          const centred = Math.abs(mid - (mb.x + mb.width / 2)) < mb.width * .03 && ed.w < mb.width * .8 && !atMargin(pg, ed.x);
           L.writeLine(out, page, own, fb, t2, ed.align === 'right' ? ed.x + ed.w - tw : centred ? mid - tw / 2 : ed.x, ed.y, ed.size, ed.ink.map(v => v / 255));
           continue;
         }
@@ -2890,7 +2920,7 @@ async function save(opt) {
         const natural = f.widthOfTextAtSize(ed.orig.replace(app().WIN_ANSI, '?'), ed.size);
         const size = natural ? ed.size * Math.min(1.1, Math.max(.75, ed.w / natural)) : ed.size;
         // Keep centred lines centred.
-        const mid = ed.x + ed.w / 2, centred = Math.abs(mid - (mb.x + mb.width / 2)) < mb.width * .03 && ed.w < mb.width * .8;
+        const mid = ed.x + ed.w / 2, centred = Math.abs(mid - (mb.x + mb.width / 2)) < mb.width * .03 && ed.w < mb.width * .8 && !atMargin(pg, ed.x);
         const x = ed.align === 'right' ? ed.x + ed.w - f.widthOfTextAtSize(text, size) : centred ? mid - f.widthOfTextAtSize(text, size) / 2 : ed.x;
         page.drawText(text, { x, y: ed.y, size, font: f, color: col(ed.ink) });
       }
@@ -2899,7 +2929,9 @@ async function save(opt) {
       for (const im of S.images.filter(x => x.pageId === pg.id)) {
         sigCache[im.src] = sigCache[im.src] || await out.embedPng(await (await fetch(im.src)).arrayBuffer());
         const cb = page.getCropBox(), at = { ...im }; keepOnPage(at, [cb.x, cb.y, cb.x + cb.width, cb.y + cb.height]);
-        page.drawImage(sigCache[im.src], { x: at.x, y: at.y, width: at.w, height: at.h });
+        // the way it was placed: on a turned page the picture is turned with it, so it reads the right way up
+        const t = im.rot || 0, [ix, iy, iw, ih] = t === 90 ? [at.x + at.w, at.y, at.h, at.w] : t === 180 ? [at.x + at.w, at.y + at.h, at.w, at.h] : t === 270 ? [at.x, at.y + at.h, at.h, at.w] : [at.x, at.y, at.w, at.h];
+        page.drawImage(sigCache[im.src], { x: ix, y: iy, width: iw, height: ih, rotate: PDFLib.degrees(t) });
       }
       await drawExtras(out, page, pg, pi, final.length, extraFonts);
       for (const b of S.blocks.filter(x => x.pageId === pg.id && x.text.trim())) {
@@ -2927,14 +2959,14 @@ async function save(opt) {
         });
       }
       for (const t of S.texts.filter(x => x.pageId === pg.id && x.text.trim())) {
-        page.drawText(t.text.replace(app().WIN_ANSI, '?'), { x: t.x, y: t.y, size: t.size, font, color: rgb(0, 0, 0), lineHeight: t.size * 1.2, rotate: degrees(turn) });
+        // line by line, so a line break stays a line break (it is not a letter the font lacks)
+        page.drawText(t.text.replace(/\r/g, '').replace(/\t/g, '    ').split('\n').map(l => l.replace(app().WIN_ANSI, '?')).join('\n'), { x: t.x, y: t.y, size: t.size, font, color: rgb(0, 0, 0), lineHeight: t.size * 1.2, rotate: degrees(turn) });
       }
     }
     // Pages where a box covers a picture (or text LunaVerta can't read) become
     // an image of the finished page, so nothing under the box survives.
     if (flatten.length) {
       await app().lib('pdfjs');
-      pdfjsLib.GlobalWorkerOptions.workerSrc = app().VENDOR + 'pdf.worker.min.mjs';
       const js = await pdfjsLib.getDocument({ data: await out.save(), ...app().PDF_OPTS }).promise;
       const pages = out.getPages();
       for (const pi of flatten) {

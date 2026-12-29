@@ -3,11 +3,9 @@
 const VERSION = 'dev'; // set by build-pages.mjs
 const CACHE = 'lunaverta-' + VERSION;
 const SHELL = [
-  './', 'index.html', 'da/', 'privacy.html', 'licenses.html', 'assets/app.min.css', 'assets/strings.min.js', 'assets/i18n.min.js', 'assets/app.min.js', 'assets/editor.min.js', 'assets/pdf-text.min.js', 'assets/viewer.min.js', 'manifest.webmanifest',
+  './', 'index.html', 'da/', 'privacy.html', 'licenses.html', 'assets/app.min.css', 'assets/strings.min.js', 'assets/i18n.min.js', 'assets/app.min.js', 'assets/editor.min.js', 'assets/pdf-text.min.js', 'assets/viewer.min.js', 'assets/pdf-excel.min.js', 'manifest.webmanifest',
   'icons/favicon.svg', 'icons/icon-192.png',
-  'fonts/bricolage-grotesque-latin-500-normal.woff2', 'fonts/bricolage-grotesque-latin-700-normal.woff2',
-  'fonts/ibm-plex-sans-latin-400-normal.woff2', 'fonts/ibm-plex-sans-latin-500-normal.woff2', 'fonts/ibm-plex-sans-latin-600-normal.woff2',
-  'fonts/ibm-plex-mono-latin-400-normal.woff2', 'fonts/ibm-plex-mono-latin-500-normal.woff2'
+  'fonts/albert-sans-latin-wght-normal.woff2', 'fonts/albert-sans-latin-ext-wght-normal.woff2'
 ];
 
 self.addEventListener('install', e => {
@@ -31,7 +29,9 @@ self.addEventListener('fetch', e => {
       const c = await caches.open('lunaverta-share');
       for (const k of await c.keys()) await c.delete(k);
       await Promise.all(files.map((f, i) => c.put(`/shared/${i}`, new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name) } }))));
-      return Response.redirect('/?shared=' + files.length, 303);
+      // to the front page in the phone's language (the page itself must not jump to another address, or the files are lost)
+      const want = (req.headers.get('accept-language') || '').toLowerCase().split(',')[0].trim().slice(0, 2), lang = { da: 'da', sv: 'sv', nb: 'no', nn: 'no', no: 'no', de: 'de', es: 'es', fr: 'fr' }[want];
+      return Response.redirect((lang ? '/' + lang + '/' : '/') + '?shared=' + files.length, 303);
     })());
     return;
   }
@@ -42,7 +42,8 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
+    // Offline and this page was never visited: the front page in the same language if it is stored, otherwise the English one.
+    }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('/' + new URL(req.url).pathname.split('/')[1] + '/')).then(r => r || caches.match('index.html'))));
     return;
   }
   // How-to videos stream straight from the server (range requests), and are not stored for offline use.

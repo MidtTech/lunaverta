@@ -2,7 +2,7 @@
 
 **Convert and edit files without uploading them.** A free PDF editor and file converter that runs entirely in your browser: [lunaverta.com](https://lunaverta.com)
 
-![LunaVerta: drop a file, pick a format from the ring, save the result](media/demo.gif)
+![LunaVerta: try the tools on a sample quote, choose a file, pick what it should become, save the result](media/demo.gif)
 
 Most online converters send your file to their server, process it there and send it back. LunaVerta doesn't have a server that receives files. Everything happens in your browser, on your own device, so contracts, payslips, ID cards and medical letters never leave it. No account, no cookies, no tracking, no ads, and it keeps working offline.
 
@@ -13,6 +13,7 @@ Available in English, Danish, Swedish, Norwegian, German, Spanish and French.
 - **Edit PDFs:** correct or delete existing text in the PDF's own font, move paragraphs (even to another page), add text, fill in and create forms, sign, stamp, annotate, reorder, rotate and delete pages.
 - **Remove sensitive information for real:** suggestions for prices, ID numbers (CPR, personnummer, Steuer-ID, DNI, NIR and more), account and card numbers, e-mails, phone numbers, addresses and dates. Marked text is deleted from the file, not covered by a black box.
 - **Convert:** HEIC, JPG, PNG, WebP, AVIF and other images; PDF to Word, Excel, JPG, PNG and text; Word, PowerPoint, Excel and Publisher (.pub) to PDF; CSV/JSON to Excel; video to GIF or MP3; compress phone videos.
+- **PDF to Excel you can check:** the page and the sheet side by side, with lines between the columns that you can move, add and remove. Scanned PDFs are read with OCR in the same go.
 - **Install it as an app** (Chrome, Edge): it opens PDFs straight from Windows in a reader with text you can select and search, and saves edits back to the same file.
 - **Quotes:** put a percentage on the prices of a quote, for all lines or line by line, with subtotal, VAT and total worked out again.
 - **53 tools in all,** including merge, split, compress, protect (AES-256), unlock, OCR in seven languages, compare two PDFs, scan paper with your phone, booklet printing, header and footer, metadata, QR codes, and removing GPS location from photos without re-encoding.
@@ -67,6 +68,7 @@ docs/                 the website (GitHub Pages). The pages, sitemap and .min fi
   assets/editor.js    the PDF editor, Remove sensitive and Add % to prices
   assets/pdf-text.js  reads and rewrites the text in a PDF page's own drawing commands
   assets/viewer.js    the PDF reader the installed app opens files in
+  assets/pdf-excel.js PDF to Excel: finds the rows and columns, and the window to adjust them
   assets/strings*.js  interface texts, one file per language
 src/template.html     the page template
 src/static/           hand-written pages (privacy, licenses, 404) and the service worker
@@ -78,9 +80,9 @@ scripts/
   lang/*.mjs          page texts for each extra language (sv, no, de, es, fr)
   guides*.mjs         the guides, adapted to each country (guides-local.mjs: guides in one language only)
   business.mjs        the "For business" page in every language
-  icons.mjs           the tool icons
   tool-keywords.mjs   other words people search tools by (for the tool search)
-  make-share-images.mjs  the share images in docs/og (run after renaming a tool or guide)
+  demo.mjs            the made-up quote on the front page that shows what the tools do
+  make-share-images.mjs  the share images in docs/og (run after renaming a tool or guide, or changing the look)
   vendor.mjs          copies the libraries from node_modules into docs/vendor
 tests/smoke.mjs       end-to-end tests in a real browser
 ```

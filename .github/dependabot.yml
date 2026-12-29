@@ -1,6 +1,8 @@
-# GitHub looks for new versions of the libraries and opens a pull request for each update.
-# The tests run on it (workflows/pages.yml); merging it publishes the site with the new version.
-# SheetJS (xlsx) no longer publishes on npm, so it isn't covered: see https://docs.sheetjs.com
+# GitHub looks for new versions of the libraries every Monday and collects them in one pull request.
+# The tests run on it (workflows/pages.yml); merging it publishes the site with the new versions.
+# Big version jumps often need changes in our code, so they are only proposed when they fix a security hole
+# (Settings → Advanced Security → Dependabot security updates must be on for that).
+# SheetJS (xlsx) comes straight from its maker, cdn.sheetjs.com, which Dependabot doesn't follow.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -10,11 +12,16 @@ updates:
       day: monday
       time: "07:00"
       timezone: Europe/Copenhagen
-    open-pull-requests-limit: 5
     groups:
-      small-updates:
+      libraries:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

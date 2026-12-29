@@ -3,10 +3,13 @@
 // ---------- libraries, loaded on demand ----------
 // Self-hosted copies (see scripts/vendor.mjs). Nothing loads from third parties.
 const VENDOR = new URL('../vendor/', document.currentScript ? document.currentScript.src : location.href).href;
+// The version tag of this script. The libraries get it too, so a page never mixes an old and a new copy of one.
+const ASSET_V = ((document.currentScript && document.currentScript.src) || '').split('?')[1] || '';
+const vendorUrl = file => VENDOR + file + (ASSET_V ? '?' + ASSET_V : '');
 const T = (k, v) => (window.LV ? window.LV.t(k, v) : k);
 const LIBS = {
   pdflib: 'pdf-lib.min.js',
-  pdfjs: 'pdf.min.mjs',
+  pdfjs: 'pdfjs.min.js', // a module; it sets window.pdfjsLib itself
   jspdf: 'jspdf.umd.min.js',
   jszip: 'jszip.min.js',
   xlsx: 'xlsx.full.min.js',
@@ -30,15 +33,27 @@ const PDF_OPTS = { fontExtraProperties: true, wasmUrl: VENDOR + 'pdfjs-wasm/' };
 const viewRect = (vp, [x1, y1, x2, y2]) => [...vp.convertToViewportPoint(x1, y1), ...vp.convertToViewportPoint(x2, y2)];
 const loaded = {};
 function lib(name) {
-  if (!loaded[name]) loaded[name] = new Promise((res, rej) => {
+  if (!loaded[name]) loaded[name] = name === 'pdfjs' ? pdfjsModule() : new Promise((res, rej) => {
     const s = document.createElement('script');
-    if (LIBS[name].endsWith('.mjs')) s.type = 'module'; // PDF.js is a module; it sets window.pdfjsLib itself
-    s.src = VENDOR + LIBS[name];
-    s.onload = res;
+    s.src = vendorUrl(LIBS[name]);
+    s.onload = () => res();
     s.onerror = () => { delete loaded[name]; rej(new Error(T(navigator.onLine ? 'err.lib.online' : 'err.lib.offline'))); };
     document.head.appendChild(s);
   });
   return loaded[name];
+}
+// PDF.js is a module. It is fetched with import(), which says in every browser whether the code could be read:
+// Safari gives a <script type="module"> it cannot read neither "load" nor "error", so an iPhone too old for
+// PDF.js went on "Converting" for ever instead of being told to update.
+function pdfjsModule() {
+  return import(vendorUrl(LIBS.pdfjs)).then(() => {
+    if (!window.pdfjsLib) throw new SyntaxError('PDF.js did not start');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = vendorUrl('pdfjs.worker.min.js');
+  }).catch(e => {
+    const old = e instanceof SyntaxError; // the browser couldn't read the code
+    if (!old) delete loaded.pdfjs; // not fetched: the next try asks again
+    throw new Error(T(old ? 'err.oldBrowser' : navigator.onLine ? 'err.lib.online' : 'err.lib.offline'));
+  });
 }
 
 // ---------- formats ----------
@@ -77,11 +92,11 @@ function kindOfMime(t) { if (!t) return null; for (const [re, k] of MIME_KIND) i
 // (Compress PDF, Remove PDF metadata, PDF to text, Remove prices).
 const PAGE_ONLY = { pdf: ['shrink', 'clean', 'txt', 'prices', 'compare', 'extract', 'altmerge', 'blank', 'flatten', 'grey', 'repair', 'meta', 'images', 'nup', 'crop', 'headfoot'], image: ['scan'] };
 let chainTarget = ''; // set while a finished result is sent on to another tool ("Continue with this file")
-function targetsFor(file) {
+function targetsFor(file, preset = PRESET) {
   const k = kindOf(file); if (!k) return [];
   const e = SAME[ext(file.name)] || ext(file.name);
   const list = KINDS[k].targets.filter(t => t !== e);
-  if (PRESET && (PAGE_ONLY[k] || []).includes(PRESET)) list.push(PRESET);
+  if (preset && (PAGE_ONLY[k] || []).includes(preset)) list.push(preset);
   if (chainTarget && (PAGE_ONLY[k] || []).includes(chainTarget) && !list.includes(chainTarget)) list.push(chainTarget);
   if (k === 'image') list.push('merge'); // images can join a PDF merge
   return list;
@@ -93,7 +108,9 @@ function fileTargets(files) {
   if (!canMerge(files.map(kindOf))) s.delete('merge');
   return ORDER.filter(t => s.has(t));
 }
-const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+// "2,5 KB" or "2.5 KB", the way the page's language writes numbers
+const inLang = (n, o) => n.toLocaleString(document.documentElement.lang || 'en', o), dec = (n, d) => inLang(n, { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? dec(n / 1024, n < 10240 ? 1 : 0) + ' KB' : dec(n / 1048576, 1) + ' MB';
 const kv = k => `var(${k})`;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -109,7 +126,7 @@ try {
   OPT_IDS.forEach(id => { if (id in saved) { const el = $(id); if (el.type === 'checkbox') el.checked = saved[id]; else el.value = saved[id]; } });
 } catch (e) {}
 function persistOpts() {
-  $('qOut').textContent = $('optQuality').value + '%';
+  $('qOut').textContent = inLang($('optQuality').value / 100, { style: 'percent' });
   try { const o = {}; OPT_IDS.forEach(id => { const el = $(id); o[id] = el.type === 'checkbox' ? el.checked : el.value; }); localStorage.setItem('lunaverta-opts', JSON.stringify(o)); } catch (e) {}
 }
 OPT_IDS.forEach(id => $(id).addEventListener('input', persistOpts));
@@ -590,10 +607,18 @@ function standaloneHTML(title, inner) {
 <style>body{font:16px/1.6 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1b1d26}table{border-collapse:collapse}td,th{border:1px solid #ccd;padding:.35rem .6rem;text-align:left}th{background:#f0f2f6}pre{background:#f4f5f8;padding:1rem;overflow:auto}img{max-width:100%}</style>
 </head><body>\n${inner}\n</body></html>\n`;
 }
+// Text files are not always UTF-8: Excel on Windows saves CSV in the Western European code page, and Notepad
+// can save UTF-16. Read as UTF-8 when the bytes are valid UTF-8, otherwise as what they most likely are.
+async function readText(file) {
+  const b = new Uint8Array(await file.arrayBuffer());
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b.subarray(2));
+  if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b.subarray(2));
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
+}
 async function readDoc(file) {
   const e = ext(file.name);
-  if (e === 'docx') { await lib('mammoth'); const ab = await file.arrayBuffer(); const r = await mammoth.convertToHtml({ arrayBuffer: ab }); return { html: r.value, ab }; }
-  const text = await file.text();
+  if (e === 'docx') { await lib('mammoth'); const ab = await file.arrayBuffer(); const r = await mammoth.convertToHtml({ arrayBuffer: ab }, { styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Titel'] => h1:fresh", "p[style-name='Subtitle'] => h2:fresh", "p[style-name='Undertitel'] => h2:fresh"] }); return { html: r.value, ab }; } // (Word's own Title style is a heading too)
+  const text = await readText(file);
   if (e === 'md' || e === 'markdown') { await lib('marked'); return { html: marked.parse(text), md: text, text }; }
   if (e === 'html' || e === 'htm') return { html: text };
   return { html: text.split(/\n{2,}/).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('\n'), text, md: text };
@@ -604,7 +629,8 @@ async function readDoc(file) {
 // the PDF as an image, with an invisible text layer on top so the PDF can still
 // be searched and copied from.
 const PAGE_QUALITY = { best: { scale: 2, jpeg: .92 }, small: { scale: 1.35, jpeg: .72 } }; // about 190 / 130 dpi
-const WIN_ANSI = /[^\x20-\x7e\xa0-\xff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac]/g;
+// Every character the PDF standard fonts can write (Windows Western European): also French \u0153, \u201e, \u2122 and the like.
+const WIN_ANSI = /[^\x20-\x7e\xa0-\xff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013\u2014\u2018\u2019\u201a\u201c\u201d\u201e\u2020\u2021\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]/g;
 function wordBoxes(section) {
   const top = section.getBoundingClientRect(), out = [];
   const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
@@ -868,6 +894,8 @@ async function convertDoc(file, target, o, progress = () => {}) {
     if (!m) {
       await lib('turndown');
       const td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
+      // a table stays a table (the first row as its heading)
+      td.addRule('table', { filter: 'table', replacement: (c, node) => '\n\n' + mdTable([...node.querySelectorAll('tr')].map(tr => [...tr.children].map(x => x.textContent.replace(/\s+/g, ' ').trim()))) + '\n' });
       td.remove(['script', 'style']);
       m = td.turndown(new DOMParser().parseFromString(d.html, 'text/html').body.innerHTML);
     }
@@ -881,7 +909,7 @@ async function readWorkbook(file) {
   await lib('xlsx');
   const e = ext(file.name);
   if (e === 'json') {
-    let v; try { v = JSON.parse(await file.text()); } catch (err) { throw new Error(T('err.json')); }
+    let v; try { v = JSON.parse(await readText(file)); } catch (err) { throw new Error(T('err.json')); }
     const wb = XLSX.utils.book_new();
     if (v && !Array.isArray(v) && typeof v === 'object' && Object.values(v).every(Array.isArray)) {
       for (const [k, arr] of Object.entries(v)) XLSX.utils.book_append_sheet(wb, sheetFromArray(arr), k.slice(0, 31) || 'Sheet');
@@ -889,7 +917,7 @@ async function readWorkbook(file) {
     return wb;
   }
   if (e === 'csv' || e === 'tsv') {
-    const text = await file.text();
+    const text = await readText(file);
     if (e === 'tsv') { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(text.replace(/\r/g, '').split('\n').filter(Boolean).map(l => l.split('\t'))), 'Sheet1'); return wb; }
     // Semicolon-separated files (Danish/European Excel) use a decimal comma:
     // read every cell as text, then turn "1.234,50" into the number 1234.5.
@@ -899,8 +927,11 @@ async function readWorkbook(file) {
       const wb = XLSX.read(text, { type: 'string', FS: ';', raw: true });
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });
       const num = v => (typeof v === 'string' && !/^-?0\d/.test(v.trim()) && /^-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$/.test(v.trim()) ? parseFloat(v.trim().replace(/\./g, '').replace(',', '.')) : v);
-      const out = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(out, XLSX.utils.aoa_to_sheet(rows.map(r => r.map(num))), 'Sheet1');
+      const out = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows.map(r => r.map(num)));
+      // the numbers keep the look they had: 1.234,50 is the number 1234.5 shown with thousands and two decimals
+      rows.forEach((r, i) => r.forEach((v, j) => { const c = ws[XLSX.utils.encode_cell({ r: i, c: j })]; if (!c || c.t !== 'n' || typeof v !== 'string') return;
+        const dec = (v.split(',')[1] || '').length, grp = /\d\.\d{3}/.test(v); if (dec || grp) c.z = (grp ? '#,##0' : '0') + (dec ? '.' + '0'.repeat(dec) : ''); }));
+      XLSX.utils.book_append_sheet(out, ws, 'Sheet1');
       return out;
     }
     return XLSX.read(text, { type: 'string', raw: false });
@@ -929,7 +960,10 @@ async function convertData(file, target) {
   if (target === 'xlsx') return [{ name: title + '.xlsx', blob: new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) }];
   if (target === 'csv') return names.map(n => ({ name: sheetName(n) + '.csv', blob: new Blob(['﻿' + XLSX.utils.sheet_to_csv(wb.Sheets[n])], { type: 'text/csv' }) }));
   if (target === 'json') {
-    const obj = multi ? Object.fromEntries(names.map(n => [n, XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: null })])) : XLSX.utils.sheet_to_json(wb.Sheets[names[0]], { defval: null });
+    // a date is written as the day it is (2026-10-01), not as a moment that lands on the day before in another time zone
+    const p2 = n => String(n).padStart(2, '0'), day = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}` + (d.getHours() || d.getMinutes() || d.getSeconds() ? `T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}` : '');
+    const rowsOf = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: null }).map(o => { for (const k in o) if (o[k] instanceof Date) o[k] = day(o[k]); return o; });
+    const obj = multi ? Object.fromEntries(names.map(n => [n, rowsOf(n)])) : rowsOf(names[0]);
     return [{ name: title + '.json', blob: new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }) }];
   }
   if (target === 'md') return [{ name: title + '.md', blob: new Blob([names.map(n => (multi ? `## ${n}\n\n` : '') + mdTable(sheetRows(wb.Sheets[n]))).join('\n')], { type: 'text/markdown' }) }];
@@ -940,12 +974,23 @@ async function convertData(file, target) {
 // ---------- Excel (and CSV, ODS, JSON) to PDF ----------
 // Each sheet becomes a table with real, selectable text: the first row as a heading repeated on every page,
 // numbers right-aligned, light grid lines. Wide sheets turn the page sideways and shrink the text to fit.
+// A sheet's numbers come formatted the English way (2,136.50). On a page in a language that writes 2.136,50
+// or 2 136,50 they are shown that way, as Excel would on that person's computer. Dates and text are left alone.
+function localNumbers(ws) {
+  const lang = document.documentElement.lang || 'en', sep = { da: ['.', ','], de: ['.', ','], es: ['.', ','], sv: ['\u00a0', ','], no: ['\u00a0', ','], fr: ['\u00a0', ','] }[lang];
+  if (!sep) return ws;
+  const out = { ...ws };
+  for (const k in ws) { const c = ws[k]; if (k[0] === '!' || !c || c.t !== 'n' || (c.z && XLSX.SSF.is_date(c.z))) continue;
+    const w = typeof c.w === 'string' ? c.w : XLSX.utils.format_cell(c); if (typeof w !== 'string') continue;
+    out[k] = { ...c, w: w.replace(/\d[\d,]*(\.\d+)?/g, m => m.replace(/[.,]/g, x => (x === ',' ? sep[0] : sep[1]))) }; }
+  return out;
+}
 async function sheetsToPDF(wb, title) {
   await lib('jspdf');
   let doc = null;
   const names = wb.SheetNames.filter(n => wb.Sheets[n] && wb.Sheets[n]['!ref']);
   for (const name of names) {
-    let rows = sheetRows(wb.Sheets[name]).map(r => r.map(v => String(v ?? '').replace(WIN_ANSI, '?')));
+    let rows = sheetRows(localNumbers(wb.Sheets[name])).map(r => r.map(v => String(v ?? '').replace(/\s*[\r\n]+\s*/g, ' ').replace(WIN_ANSI, '?'))); // a line break inside a cell becomes a space
     while (rows.length && rows[rows.length - 1].every(v => !v.trim())) rows.pop();
     if (!rows.length) continue;
     let cols = Math.max(...rows.map(r => r.length));
@@ -990,209 +1035,13 @@ async function sheetsToPDF(wb, title) {
 }
 
 // ---------- PDF to Excel ----------
-// Reads the text on each page and rebuilds the table: words on the same line form a row, and the
-// gaps that run down the page split it into columns (so right-aligned amounts land in the right column).
-// Amounts written as numbers (1.234,50 or 1,234.50) become real numbers that Excel can add up.
-// 12.000 is twelve thousand in Danish and twelve in English, so the PDF's other amounts decide (numberStyle).
-// If nothing tells, such an amount stays as text rather than becoming a wrong number.
-const CURRENCY = /\s?(kr\.?|,-|DKK|EUR|SEK|NOK|USD|€|\$|£)$/i, CURRENCY_FIRST = /^(kr\.?|DKK|SEK|NOK|EUR|USD|€|\$|£)\s?/i;
-const PLAIN_NUMBER = /^[-+]?(\d{1,3}([.,  ]\d{3})+|\d+)([.,]\d+)?$/;
-const bareNumber = v => { const t = v.trim().replace(CURRENCY, '').replace(CURRENCY_FIRST, '').trim(); return /^\d.*\d-$/.test(t) ? '-' + t.slice(0, -1) : t; }; // 1.234,50- is a minus too
-const EITHER_WAY = /^[-+]?[1-9]\d{0,2}[.,]\d{3}$/; // 12.000 or 12,000: thousands or three decimals
-// Which sign the amounts use for decimals: ',' or '.', or '' when the texts don't say.
-function numberStyle(texts) {
-  let comma = 0, dot = 0;
-  for (const v of texts) {
-    const t = bareNumber(v);
-    if (!PLAIN_NUMBER.test(t) || EITHER_WAY.test(t)) continue;
-    const signs = t.replace(/[^.,]/g, ''), last = signs.slice(-1); if (!last) continue;
-    const thousands = signs.length > 1 && new Set(signs).size === 1; // 1.250.000
-    if ((last === ',') !== thousands) comma++; else dot++;
-  }
-  if (comma > dot * 3) return ',';
-  if (dot > comma * 3) return '.';
-  if (!comma && !dot && texts.some(v => /\d\s?(kr\.?|,-|DKK|SEK|NOK)$|^(kr\.?|DKK|SEK|NOK)\s?\d/i.test(v.trim()))) return ',';
-  return '';
-}
-function toNumber(v, style = '') {
-  const t = bareNumber(v);
-  if (!PLAIN_NUMBER.test(t) || /^[-+]?0\d/.test(t)) return v;
-  let s = t.replace(/[  ]/g, '');
-  if (EITHER_WAY.test(s)) {
-    if (!style) return v;
-    s = s.includes(style) ? s.replace(',', '.') : s.replace(/[.,]/, '');
-  } else {
-    const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
-    if (lastComma > lastDot && lastDot >= 0) s = s.replace(/\./g, '').replace(',', '.');   // 1.234,50
-    else if (lastDot > lastComma && lastComma >= 0) s = s.replace(/,/g, '');               // 1,234.50
-    else if (s.split(/[.,]/).length > 2) s = s.replace(/[.,]/g, '');                       // 1.250.000
-    else s = s.replace(',', '.');
-  }
-  const n = Number(s); return Number.isFinite(n) ? n : v;
-}
-// Letter positions straight from the page's drawing instructions (pdf-text.js), so two cells close together
-// are never glued into one, as pdf.js's own text reading sometimes does. Letters become words; null if unreadable.
-async function pageWords(doc, index) {
-  try {
-    const page = doc.getPage(index), rd = await window.LVPdfText.readPage(doc, page);
-    if (!rd || rd.unknown) return null;
-    const H = page.getHeight(), gl = rd.glyphs.filter(g => g.upright && !g.hidden && g.ch).sort((a, b) => (b.y0 - a.y0) || a.xL - b.xL);
-    const words = [];
-    for (const g of gl) {
-      const w = words[words.length - 1], y = H - g.y0, h = g.size || 10;
-      if (g.ch === ' ' || /\s/.test(g.ch)) { if (w) w.space = true; continue; }
-      if (w && Math.abs(w.y - y) < h * .3 && g.xL - (w.x + w.w) < h * .15 && g.xL - (w.x + w.w) > -h * .5 && !w.space) { w.s += g.ch; w.w = g.xR - w.x; }
-      else words.push({ s: g.ch, x: g.xL, y, w: g.xR - g.xL, h });
-    }
-    return words;
-  } catch (e) { console.warn('Letter positions unavailable', e); return null; }
-}
-// How eagerly a line is cut into cells (gap, in text heights), and what is put back together afterwards:
-// few keeps close texts in one cell, many cuts at every clear gap and leaves each line as its own row.
-const XL_MODES = { few: { gap: 1.2 }, auto: { gap: .45 }, many: { gap: .45 } };
-const XL_EDGE = 4; // points two edges may differ and still be the same column
-const xlClusters = (vals, tol = XL_EDGE) => { const out = []; for (const v of vals.sort((x, y) => x - y)) { const g = out[out.length - 1]; if (g && v - g.last <= tol) { g.n++; g.sum += v; g.last = v; } else out.push({ n: 1, sum: v, last: v }); } return out.filter(g => g.n >= 2).map(g => ({ v: g.sum / g.n, n: g.n })); };
-const xlNear = (list, v) => list.find(a => Math.abs(a.v - v) <= XL_EDGE);
-// Lines of one page: items whose baselines are close, cut into cells where there is a clear gap.
-function xlLines(items, mode) {
-  items.sort((a, b) => a.y - b.y || a.x - b.x);
-  const lines = [], cut = XL_MODES[mode].gap;
-  for (const it of items) { const ln = lines.find(l => Math.abs(l.y - it.y) < Math.min(l.h, it.h) * .45); if (ln) ln.items.push(it); else lines.push({ y: it.y, h: it.h, items: [it] }); }
-  lines.sort((a, b) => a.y - b.y);
-  for (const ln of lines) {
-    ln.items.sort((a, b) => a.x - b.x); ln.cells = [];
-    for (const it of ln.items) {
-      const c = ln.cells[ln.cells.length - 1], gap = c ? it.x - (c.x + c.w) : Infinity;
-      if (c && gap < it.h * cut) { c.s += (gap > it.h * .15 && !/\s$/.test(c.s) && !/^\s/.test(it.s) ? ' ' : '') + it.s; c.w = it.x + it.w - c.x; }
-      else ln.cells.push({ s: it.s, x: it.x, w: it.w, h: it.h });
-    }
-  }
-  if (mode !== 'auto') return lines;
-  // A small gap is only a new column when other lines have an edge in the same place; else it is just wide spacing.
-  const lefts = xlClusters(lines.flatMap(l => l.cells.map(c => c.x)), 1.5), rights = xlClusters(lines.flatMap(l => l.cells.map(c => c.x + c.w)), 1.5);
-  const shared = (list, v) => list.some(a => a.n >= 3 && Math.abs(a.v - v) <= 1.5);
-  for (const ln of lines) for (let i = 1; i < ln.cells.length; i++) {
-    const L = ln.cells[i - 1], R = ln.cells[i];
-    if (R.x - (L.x + L.w) >= R.h * 1.1 || shared(lefts, R.x) || shared(rights, R.x + R.w)) continue;
-    L.s = L.s.trimEnd() + ' ' + R.s.trimStart(); L.w = R.x + R.w - L.x; ln.cells.splice(i--, 1);
-  }
-  return lines;
-}
-// Columns: cells that start at the same place (or end at the same place, for right-aligned amounts)
-// belong together. Columns that never meet in one row and overlap on the page are then joined.
-function xlColumns(lines, mode) {
-  const cells = lines.flatMap((ln, r) => ln.cells.map(c => ({ ...c, r })));
-  const multi = cells.filter(c => lines[c.r].cells.length > 1);
-  const lefts = xlClusters(multi.map(c => c.x)), rights = xlClusters(multi.map(c => c.x + c.w));
-  const cols = [], byKey = new Map();
-  for (const c of cells) {
-    // the edge shared with more cells wins: amounts line up on the right, words on the left
-    const l = xlNear(lefts, c.x), rr = xlNear(rights, c.x + c.w);
-    const key = l && (!rr || l.n >= rr.n) ? 'L' + l.v.toFixed(1) : rr ? 'R' + rr.v.toFixed(1) : 'X' + c.r + ':' + c.x.toFixed(1);
-    let col = byKey.get(key); if (!col) { col = { cells: [], rows: new Set(), x1: Infinity, x2: -Infinity }; byKey.set(key, col); cols.push(col); }
-    col.cells.push(c); col.rows.add(c.r); col.x1 = Math.min(col.x1, c.x); col.x2 = Math.max(col.x2, c.x + c.w);
-  }
-  const mid = k => k.cells.reduce((n, c) => n + c.x + c.w / 2, 0) / k.cells.length;
-  const meet = (A, B) => [...A.rows].some(r => B.rows.has(r));
-  const join = i => { const A = cols[i], B = cols[i + 1]; A.cells.push(...B.cells); B.rows.forEach(r => A.rows.add(r)); A.x1 = Math.min(A.x1, B.x1); A.x2 = Math.max(A.x2, B.x2); cols.splice(i + 1, 1); };
-  cols.sort((x, y) => mid(x) - mid(y));
-  // join the pair that overlaps most first (a heading with the amounts under it), then look again
-  for (;;) {
-    let best = -1, most = 0;
-    for (let i = 0; i + 1 < cols.length; i++) {
-      const A = cols[i], B = cols[i + 1], ov = (Math.min(A.x2, B.x2) - Math.max(A.x1, B.x1)) / Math.min(A.x2 - A.x1, B.x2 - B.x1);
-      if (ov > most && !meet(A, B)) { most = ov; best = i; }
-    }
-    if (best < 0) break;
-    join(best);
-  }
-  // A text that lines up with nothing (an address, a reference) doesn't get a column to itself:
-  // it goes in the closest column beside it that is empty in its row.
-  if (mode !== 'many') for (;;) {
-    let best = -1, near = Infinity;
-    for (let i = 0; i + 1 < cols.length; i++) {
-      const A = cols[i], B = cols[i + 1], d = B.x1 - A.x2;
-      if (Math.min(A.rows.size, B.rows.size) === 1 && Math.max(A.rows.size, B.rows.size) > 1 && d < near && !meet(A, B)) { near = d; best = i; }
-    }
-    if (best < 0) break;
-    join(best);
-  }
-  return cols;
-}
-// Pages laid out alike share their columns, so an amount stays in the same column all the way down.
-function xlSamePage(a, b) {
-  const edges = lines => { const m = lines.filter(l => l.cells.length > 1).flatMap(l => l.cells); return [xlClusters(m.map(c => c.x)), xlClusters(m.map(c => c.x + c.w))]; };
-  const [al, ar] = edges(a), [bl, br] = edges(b), small = Math.min(al.length + ar.length, bl.length + br.length);
-  if (small < 2) return false;
-  return (al.filter(e => xlNear(bl, e.v)).length + ar.filter(e => xlNear(br, e.v)).length) / small >= .6;
-}
-// A text too long for its column runs on in the next line. Such a line holds that one text only, starts where
-// the text above it starts, and is either tighter than the rows or begins with a word there was no room for.
-function xlJoinWrapped(lines, rows, cols, mode) {
-  const pitch = [];
-  for (let r = 1; r < lines.length; r++) if (lines[r].page === lines[r - 1].page && lines[r].cells.length > 1 && lines[r - 1].cells.length > 1) pitch.push(lines[r].y - lines[r - 1].y);
-  pitch.sort((a, b) => a - b);
-  const usual = pitch.length ? pitch[pitch.length >> 1] : 0, out = [];
-  let host = null; // the row being continued: { row, col, cell, y, page }
-  lines.forEach((ln, r) => {
-    const only = ln.cells.length === 1 ? ln.cells[0] : null, row = rows[r];
-    if (host && only && ln.page === host.page && ln.y - host.y <= ln.h * 1.7 && /\p{L}/u.test(only.s) && !/:\s*$/.test(only.s)) {
-      const i = row.findIndex(v => v !== ''), above = host.cells.find(c => Math.abs(c.x - only.x) <= 2 && Math.abs(c.h - only.h) <= only.h * .1);
-      if (above && host.row[i] && /\p{L}/u.test(host.row[i])) {
-        const first = only.w * (only.s.trim().split(/\s+/)[0].length + 1) / Math.max(1, only.s.trim().length);
-        const noRoom = above.x + above.w + first > cols[i].x2, tight = usual && ln.y - host.y < usual * .8;
-        if (mode === 'few' || noRoom || tight) {
-          host.row[i] += ' ' + only.s.trim(); host.y = ln.y; host.cells = [only];
-          return;
-        }
-      }
-    }
-    out.push(row);
-    host = ln.cells.length > 1 ? { row, cells: ln.cells, y: ln.y, page: ln.page } : null;
-  });
-  return out;
-}
-async function pdfToExcel(file, pdf, title, progress, mode = 'auto') {
-  if (!XL_MODES[mode]) mode = 'auto';
-  await lib('xlsx');
-  let doc = null;
-  try { await loadEditor(); doc = await loadPdfBytes(new Uint8Array(await file.arrayBuffer())); } catch (e) { doc = null; }
-  const wb = XLSX.utils.book_new(), all = [], groups = [];
-  let anyText = false, last = null;
-  for (let p = 1; p <= pdf.numPages; p++) {
-    const page = await pdf.getPage(p), vp = page.getViewport({ scale: 1 });
-    let items = (await page.getTextContent()).items.filter(it => it.str && it.str.trim()).map(it => {
-      const m = pdfjsLib.Util.transform(vp.transform, it.transform), h = Math.hypot(m[2], m[3]) || 10;
-      return { s: it.str, x: m[4], y: m[5], w: it.width * (vp.scale || 1), h };
-    }).filter(it => it.w > 0);
-    // use the exact letter positions when they account for (nearly) all the text pdf.js sees, and the page isn't turned
-    const words = doc && !page.rotate ? await pageWords(doc, p - 1) : null, count = list => list.reduce((n, it) => n + it.s.replace(/\s/g, '').length, 0);
-    if (words && words.length && count(words) >= count(items) * .9) items = words;
-    if (items.length) anyText = true;
-    const lines = xlLines(items, mode); lines.forEach(l => { l.page = p; });
-    if (last && xlSamePage(last, lines)) groups[groups.length - 1].push(lines); else groups.push([lines]);
-    last = lines;
-    progress(p / pdf.numPages * .95);
-  }
-  if (!anyText) throw new Error(T('docx.noText'));
-  let page = 1;
-  for (const g of groups) {
-    const lines = g.flat(), cols = xlColumns(lines, mode), rows = lines.map(() => Array(cols.length).fill(''));
-    cols.forEach((k, i) => { for (const c of k.cells.sort((x, y) => x.x - y.x)) rows[c.r][i] = rows[c.r][i] ? rows[c.r][i] + ' ' + c.s.trim() : c.s.trim(); });
-    // rows by page, with an empty row between pages
-    lines.forEach((l, r) => { l.row = rows[r]; });
-    const kept = new Set(mode === 'many' ? rows : xlJoinWrapped(lines, rows, cols, mode));
-    for (const pl of g) { if (page++ > 1) all.push([]); for (const l of pl) if (kept.has(l.row)) all.push(l.row); }
-  }
-  const style = numberStyle(all.flat());
-  all.forEach((row, i) => { all[i] = row.map(v => toNumber(v, style)); });
-  const ws = XLSX.utils.aoa_to_sheet(all);
-  // column widths from the longest text in each column
-  const n = all.reduce((m, r) => Math.max(m, r.length), 0);
-  ws['!cols'] = Array.from({ length: n }, (_, c) => ({ wch: Math.min(60, all.reduce((m, r) => Math.max(m, String(r[c] ?? '').length + 1), 6)) }));
-  XLSX.utils.book_append_sheet(wb, ws, 'PDF');
-  progress(1);
-  return [{ name: title + '.xlsx', blob: new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) }];
+// pdf-excel.js reads the tables and has the window for the columns; it is only fetched when it is needed.
+async function pdfToExcel(file, pdf, title, progress, mode) { return (await loadPart('pdf-excel', 'LVExcel')).convert(file, pdf, title, progress, mode); }
+// The page and the sheet side by side, to move the columns and join rows. The job keeps what was changed.
+async function openColumns(j) {
+  const set = blob => { j.out = { ...j.out, blob }; j.made = j.adjust.made; j.saved = false; renderJob(j); };
+  await (await loadPart('pdf-excel', 'LVExcel')).open({ file: j.src, data: j.adjust, changed: set,
+    save: async blob => { set(blob); const ok = await saveFile(j.out.name, blob); if (ok) { j.saved = true; renderJob(j); } return ok; } });
 }
 
 // ---------- compress video (MP4, MOV) ----------
@@ -1527,6 +1376,7 @@ async function slidesToPDF(file, progress = () => {}) {
 // ---------- More PDF tools: each has its own page (alternate merge, blank pages, flatten, grey, repair,
 // details, pictures, booklet, crop and page size, header and footer) ----------
 // A small window of choices, built from a list: radio groups, tick boxes, text fields and selects.
+// `when: [id, value]` shows a field only while that choice is made; `num` is a field for a whole number or a decimal.
 function askOptions(title, fields, okKey = 'opt.go', note = '') {
   return new Promise(resolve => {
     const d = document.createElement('dialog'); d.className = 'pw-dialog opt-dialog';
@@ -1534,11 +1384,13 @@ function askOptions(title, fields, okKey = 'opt.go', note = '') {
       if (f.type === 'radio') return `<fieldset class="opt-radio"><legend>${esc(f.label || '')}</legend>${f.options.map(([v, l, ds]) => `<label class="pw-show"><input type="radio" name="${f.id}" value="${v}"${v === f.value ? ' checked' : ''}> <span><b>${esc(l)}</b>${ds ? `<br><small class="pw-note">${esc(ds)}</small>` : ''}</span></label>`).join('')}</fieldset>`;
       if (f.type === 'check') return `<label class="pw-show"><input type="checkbox" name="${f.id}"${f.value ? ' checked' : ''}> ${esc(f.label)}</label>`;
       if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.id}">${f.options.map(([v, l]) => `<option value="${v}"${v === f.value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-      return `<label>${esc(f.label)}<input type="text" name="${f.id}" value="${esc(f.value || '')}" placeholder="${esc(f.ph || '')}" autocomplete="off"></label>`;
+      return `<label${f.when ? ` data-when="${f.when.join('=')}"` : ''}>${esc(f.label)}<input type="text"${f.num ? ' inputmode="decimal"' : ''} name="${f.id}" value="${esc(f.value || '')}" placeholder="${esc(f.ph || '')}" autocomplete="off"></label>`;
     };
     d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${note ? `<p class="pw-note">${esc(note)}</p>` : ''}${fields.map(row).join('')}
       <div class="pw-btns"><button type="button" class="btn sm" value="cancel">${esc(T('pw.cancel'))}</button><button type="submit" class="btn sm primary" value="ok">${esc(T(okKey))}</button></div></form>`;
     const form = d.querySelector('form'); let answer = null;
+    const shown = () => d.querySelectorAll('[data-when]').forEach(l => { const [id, v] = l.dataset.when.split('='); l.hidden = (form.querySelector(`input[name="${id}"]:checked`) || {}).value !== v; });
+    form.addEventListener('change', shown); shown();
     d.querySelector('[value="cancel"]').onclick = () => d.close();
     form.onsubmit = e => {
       e.preventDefault(); answer = {};
@@ -1595,7 +1447,16 @@ async function flattenPDF(file) {
   if (!n) return [{ name: file.name, blob: file.slice(0, file.size, 'application/pdf'), noteKey: 'flat.none' }];
   try { form.updateFieldAppearances(); } catch (e) {}
   form.flatten();
-  return [await pdfOut(doc, base(file.name) + '-flat.pdf', { noteKey: 'flat.done', noteVars: { n } })];
+  // Flattening can leave the pages pointing at fields that are gone (radio buttons do), which stricter readers
+  // report as a damaged file. Those pointers go, and so does the now empty form.
+  const N = PDFLib.PDFName.of;
+  for (const page of doc.getPages()) {
+    const an = page.node.lookup(N('Annots')); if (!an || !an.asArray) continue;
+    const keep = an.asArray().filter(r => { const o = doc.context.lookup(r); return o && o.get && String(o.get(N('Subtype'))) !== '/Widget'; });
+    if (keep.length) page.node.set(N('Annots'), doc.context.obj(keep)); else page.node.delete(N('Annots'));
+  }
+  doc.catalog.delete(N('AcroForm'));
+  return [{ name: base(file.name) + '-flat.pdf', blob: new Blob([await tidyPDF(await doc.save())], { type: 'application/pdf' }), noteKey: 'flat.done', noteVars: { n } }];
 }
 
 // Repair: qpdf reads damaged PDFs leniently and writes a clean copy.
@@ -1617,9 +1478,12 @@ async function editMetadata(file, m) {
   await lib('pdflib');
   let doc; try { doc = await PDFLib.PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { updateMetadata: false }); } catch (e) { doc = await openPdfLib(file); }
   doc.setTitle(m.title || '', { showInWindowTitleBar: !!m.title }); doc.setAuthor(m.author || ''); doc.setSubject(m.subject || '');
-  doc.setKeywords((m.keywords || '').split(/[,;]\s*/).filter(Boolean));
+  doc.getInfoDict().set(PDFLib.PDFName.of('Keywords'), PDFLib.PDFHexString.fromText(m.keywords || ''));
   if (m.strip) { doc.setCreator(''); doc.setProducer(''); const info = doc.getInfoDict(); info.delete(PDFLib.PDFName.of('CreationDate')); info.delete(PDFLib.PDFName.of('ModDate')); }
-  return [await pdfOut(doc, file.name)];
+  // Many PDFs carry the same details a second time (XMP), and some readers show that copy. It would still say the old
+  // title and author, so it goes, and the file is rewritten so the old text is not left behind in it.
+  doc.catalog.delete(PDFLib.PDFName.of('Metadata'));
+  return [{ name: file.name, blob: new Blob([await tidyPDF(await doc.save())], { type: 'application/pdf' }) }];
 }
 
 // Pictures: every picture in the PDF saved as its own file (photos as JPG, the rest as PNG), in one .zip.
@@ -1643,7 +1507,8 @@ async function extractImages(file, pdf, progress) {
         ctx.putImageData(id, 0, 0);
       } else continue;
       k++;
-      const photo = img.width * img.height > 90000 && !(img.data && img.data.length === img.width * img.height * 4);
+      let clear = false; { const a = ctx.getImageData(0, 0, c.width, c.height).data; for (let q = 3; q < a.length; q += 4) if (a[q] < 255) { clear = true; break; } }
+      const photo = img.width * img.height > 90000 && !clear; // a picture with see-through parts stays a PNG
       outs.push({ name: `${b}-p${i}-${k}.${photo ? 'jpg' : 'png'}`, blob: await canvasToBlob(c, photo ? 'image/jpeg' : 'image/png', .92) });
     }
     progress(i / pdf.numPages);
@@ -1715,8 +1580,11 @@ async function headerFooter(file, h) {
     const { x: bx, y: by, width: W, height: H } = pg.getCropBox();
     for (const [txt, top] of [[h.header, true], [h.footer, false]]) {
       const t = fill(txt).replace('\u0001', String(i + 1)).replace(new RegExp(WIN_ANSI.source, 'g'), '?'); if (!t.trim()) continue;
-      const w = font.widthOfTextAtSize(t, size), x = h.align === 'left' ? bx + 36 : h.align === 'right' ? bx + W - 36 - w : bx + (W - w) / 2;
-      pg.drawText(t, { x, y: top ? by + H - 24 - size * .8 : by + 22, size, font, color: PDFLib.rgb(.25, .25, .3) });
+      // placed on the page as it is shown: a page that is turned (scans often are) gets the text along its visible top or bottom
+      const rot = ((pg.getRotation().angle % 360) + 360) % 360, VW = rot % 180 ? H : W, VH = rot % 180 ? W : H;
+      const w = font.widthOfTextAtSize(t, size), vx = h.align === 'left' ? 36 : h.align === 'right' ? VW - 36 - w : (VW - w) / 2, vy = top ? VH - 24 - size * .8 : 22;
+      const [px, py] = rot === 90 ? [W - vy, vx] : rot === 180 ? [W - vx, H - vy] : rot === 270 ? [vy, H - vx] : [vx, vy];
+      pg.drawText(t, { x: bx + px, y: by + py, size, font, color: PDFLib.rgb(.25, .25, .3), rotate: PDFLib.degrees(rot) });
     }
   });
   return [await pdfOut(doc, base(file.name) + '-header.pdf')];
@@ -2005,7 +1873,8 @@ async function protectPDF(file, pw) {
 async function unlockPDF(file, pw) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!(await isEncrypted(bytes))) throw new Error(T('err.pdf.notLocked'));
-  const r = await qpdf(bytes, ['--password=' + (pw || ''), '--decrypt', '/in.pdf', '/out.pdf']);
+  let r = await qpdf(bytes, ['--password=', '--decrypt', '/in.pdf', '/out.pdf']); // opens without one: only the limits are removed
+  if (!r.out) r = await qpdf(bytes, ['--password=' + (pw || ''), '--decrypt', '/in.pdf', '/out.pdf']);
   if (!r.out) throw new Error(T('pw.wrong'));
   return [{ name: base(file.name) + '-unlocked.pdf', blob: new Blob([r.out], { type: 'application/pdf' }), noteKey: 'pw.unlocked' }];
 }
@@ -2082,22 +1951,33 @@ async function ocrEngine() {
       corePath: VENDOR + 'tesseract/',
       langPath: VENDOR + 'tesseract/lang',
       workerBlobURL: false, gzip: true,
-      logger: m => { if (ocrProgress && m.status === 'recognizing text') ocrProgress(m.progress || 0); }
+      logger: m => { if (ocrProgress && m.status === 'recognizing text') try { ocrProgress(m.progress || 0); } catch (e) { ocrStop = e; } } // Stop throws
     });
   }
   return ocrWorker;
 }
-async function ocrWords(canvas, onPart) {
-  const w = await ocrEngine();
-  ocrProgress = onPart;
-  try {
-    const { data } = await w.recognize(canvas, {}, { blocks: true, text: true });
-    const words = [];
-    for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const wd of l.words || [])
-      if (wd.text && wd.text.trim() && wd.confidence > 30) words.push(wd);
-    return words;
-  } finally { ocrProgress = null; }
+// Every word on the canvas: { text, confidence, bbox, line }, where line has the baseline and the row height.
+// options go to Tesseract for this picture only. One picture at a time: there is one engine, and one progress.
+let ocrTurn = Promise.resolve(), ocrStop = null;
+function ocrRead(canvas, onPart, options = {}) {
+  const run = ocrTurn.then(async () => {
+    const w = await ocrEngine();
+    ocrProgress = onPart; ocrStop = null;
+    try {
+      const { data } = await w.recognize(canvas, options, { blocks: true, text: true });
+      if (ocrStop) throw ocrStop;
+      const words = [];
+      for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
+        const line = { baseline: l.baseline, rowAttributes: l.rowAttributes };
+        for (const wd of l.words || []) if (wd.text && wd.text.trim()) words.push({ text: wd.text, confidence: wd.confidence, bbox: wd.bbox, line });
+      }
+      return words;
+    } finally { ocrProgress = null; }
+  });
+  ocrTurn = run.catch(() => {});
+  return run;
 }
+const ocrWords = async (canvas, onPart) => (await ocrRead(canvas, onPart)).filter(wd => wd.confidence > 30);
 // Writes words (pixel boxes) as invisible text (render mode 3, as scanners
 // do), stretched to each word's width; toPt turns pixels into page units.
 function drawWords(page, font, words, toPt) {
@@ -2476,7 +2356,6 @@ async function convertPDF(file, target, o, progress) {
   if (target === 'nup') return nupPDF(file, o.nup || 'booklet');
   if (target === 'headfoot') return headerFooter(file, o.hf || {});
   await lib('pdfjs');
-  pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs';
   let pdf;
   try { pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_OPTS }).promise; }
   catch (e) { throw new Error(T(e && e.name === 'PasswordException' ? 'err.pdf.locked' : 'err.pdf.read')); }
@@ -2493,7 +2372,7 @@ async function convertPDF(file, target, o, progress) {
     const pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const tc = await (await pdf.getPage(i)).getTextContent();
-      pages.push(tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join(''));
+      pages.push(plainBullets(tc.items.map(it => it.str + (it.hasEOL ? '\n' : '')).join('')));
       progress(i / pdf.numPages);
     }
     return [{ name: b + '.txt', blob: new Blob([pages.join('\n\n')], { type: 'text/plain' }) }];
@@ -2556,7 +2435,7 @@ async function openCompare(fa, fb) {
   d.querySelector('[data-x]').onclick = close;
   d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   d.querySelector('[data-x]').focus();
-  await lib('pdfjs'); pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs';
+  await lib('pdfjs');
   const docs = [];
   const read = async (f, side) => { const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), ...PDF_OPTS }).promise; docs[side] = pdf; return (await pdfLines(pdf)).flatMap((ls, pi) => ls.map(l => ({ t: norm(l.t.replace(/\t/g, ' ')), p: pi + 1, x: l.x, y: l.y, end: l.end, h: l.h }))).filter(l => l.t); };
   let A, B;
@@ -2685,6 +2564,9 @@ async function pagePictures(page) {
   }
   return out;
 }
+// Word writes its list bullets with a symbol font, and they come out of a PDF as characters no ordinary font has.
+const plainBullets = s => s.replace(/[\uf0b7\uf0a7\uf0d8\uf076\u2022\u25cf]/g, '\u2022').replace(/\uf0fc/g, '\u2713');
+const listStart = l => /^(\u2022|[-\u2013\u2014*]\s|\(?\d{1,2}[.)]\s|[a-z][.)]\s)/.test(l.items.map(i => i.str).join('').trimStart()) || (l.items.length > 1 && /^\(?(\d{1,2}|[a-z])[.)]$/.test(l.items[0].str.trim()));
 async function pdfToWord(pdf, b, progress) {
   await lib('jszip');
   const SC = 2, body = [], media = [], rels = [];
@@ -2709,7 +2591,7 @@ async function pdfToWord(pdf, b, progress) {
       if (!it.str.trim()) { items.push({ space: true, x: e, y: f, w: it.width, size }); continue; }
       const font = wordFont(fontOf(it.fontName), tc.styles[it.fontName] && tc.styles[it.fontName].fontFamily);
       const ink = inkAt(ctx, { x: e * SC, y: (f - size * .8) * SC, w: it.width * SC, h: size * SC });
-      items.push({ str: it.str, x: e, y: f, w: it.width, size, font, ink });
+      items.push({ str: plainBullets(it.str), x: e, y: f, w: it.width, size, font, ink });
     }
     const textItems = items.filter(i => !i.space);
     if (textItems.length) hasText = true;
@@ -2731,9 +2613,9 @@ async function pdfToWord(pdf, b, progress) {
     for (const l of lines) {
       const p = paras[paras.length - 1], prev = p && p.lines[p.lines.length - 1];
       const multiCol = l.items.some((it, i) => i && it.x - (l.items[i - 1].x + l.items[i - 1].w) > it.size * 2.5);
-      const joins = prev && !multiCol && !p.multiCol && Math.abs(prev.size - l.size) < l.size * .15 && l.y - prev.y < l.size * 1.75 && l.y - prev.y > l.size * .5
+      const joins = !listStart(l) && prev && !multiCol && !p.multiCol && Math.abs(prev.size - l.size) < l.size * .15 && l.y - prev.y < l.size * 1.75 && l.y - prev.y > l.size * .5
         && (Math.abs(l.x1 - prev.x1) < l.size * 1.5 || (p.lines.length === 1 && l.x1 < prev.x1 && prev.x1 - l.x1 < l.size * 4))
-        && !/[.:!?]$/.test(prev.items.map(i => i.str).join('').trim()) || (joins0(prev, l, p));
+        && !/[.:!?]$/.test(prev.items.map(i => i.str).join('').trim()) || (!listStart(l) && joins0(prev, l, p));
       if (joins) p.lines.push(l); else paras.push({ lines: [l], multiCol });
     }
     function joins0(prev, l, p) { // a long paragraph line that ends a sentence still continues if the next line is in the same block
@@ -2885,10 +2767,11 @@ function addFiles(list, opts = {}) {
   return added;
 }
 // Tool pages (e.g. /heic-to-jpg/) name the format they convert to.
-const PRESET = (document.querySelector('main[data-preset]') || {}).dataset?.preset || '';
+// It changes when another tool is picked in the menu beside the files (see "the working screen").
+const MAIN = document.querySelector('main[data-preset]') || document.createElement('main');
+let PRESET = MAIN.dataset.preset || '';
 // The PDF editor is big, so it is fetched only when a page needs it: right away (when idle) on the PDF editing pages,
 // otherwise the moment a PDF is sent to it. The version tag of app.js is reused so a new editor is never mixed with an old app.
-const ASSET_V = ((document.currentScript && document.currentScript.src) || '').split('?')[1] || '';
 const ASSET_MIN = /\.min\.js(\?|$)/.test((document.currentScript && document.currentScript.src) || '') ? '.min' : ''; // the built pages use the compact copies
 let editorLoading = null;
 // The editor's text search uses look-behind patterns, which Safari only reads from version 16.4 (iOS 16.4).
@@ -2904,21 +2787,22 @@ function loadEditor() {
   return editorLoading;
 }
 window.LVLoadEditor = loadEditor;
-// The PDF reader (viewer.js), only fetched when the installed app is asked to open a PDF.
-let viewerLoading = null;
-function loadViewer() {
-  if (window.LVViewer) return Promise.resolve(window.LVViewer);
-  if (!viewerLoading) viewerLoading = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = `/assets/viewer${ASSET_MIN}.js${ASSET_V ? '?' + ASSET_V : ''}`; sc.onload = () => ok(window.LVViewer); sc.onerror = () => { viewerLoading = null; no(new Error('Could not load viewer')); }; document.head.appendChild(sc); });
-  return viewerLoading;
+// Parts of the app that are only fetched when they are needed; each puts itself on window under its name.
+const partLoading = {};
+function loadPart(file, name, failed) {
+  if (window[name]) return Promise.resolve(window[name]);
+  if (!partLoading[file]) partLoading[file] = new Promise((ok, no) => {
+    const sc = document.createElement('script'); sc.src = `/assets/${file}${ASSET_MIN}.js${ASSET_V ? '?' + ASSET_V : ''}`;
+    sc.onload = () => ok(window[name]); sc.onerror = () => { delete partLoading[file]; no(new Error(T(failed || (navigator.onLine ? 'err.lib.online' : 'err.lib.offline')))); };
+    document.head.appendChild(sc);
+  });
+  return partLoading[file];
 }
+// The PDF reader (viewer.js), only fetched when the installed app is asked to open a PDF.
+function loadViewer() { return loadPart('viewer', 'LVViewer'); }
 window.LVLoadViewer = loadViewer;
 // Publisher (.pub): pub.js and its reader (libmspub as WebAssembly), only fetched when a .pub is converted.
-let pubLoading = null;
-function loadPub() {
-  if (window.LVPub) return Promise.resolve(window.LVPub);
-  if (!pubLoading) pubLoading = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = `/assets/pub${ASSET_MIN}.js${ASSET_V ? '?' + ASSET_V : ''}`; sc.onload = () => ok(window.LVPub); sc.onerror = () => { pubLoading = null; no(new Error(T('err.pub.read'))); }; document.head.appendChild(sc); });
-  return pubLoading;
-}
+function loadPub() { return loadPart('pub', 'LVPub', 'err.pub.read'); }
 async function publisherToPDF(file, progress) {
   await lib('pdflib');
   const r = await (await loadPub()).toPDF(file, progress);
@@ -2960,8 +2844,9 @@ function afterAdd(added, x, y) {
   if (PRESET === 'compare') { const pdfs = tray.filter(t => t.kind === 'pdf').map(t => t.file); if (pdfs.length >= 2) openCompare(pdfs[pdfs.length - 2], pdfs[pdfs.length - 1]); else toast(T('cmp.need2')); return; }
   if (PRESET && PRESET !== 'merge' && targets.includes(PRESET)) { runBatch(files, PRESET); return; }
   if (PRESET === 'merge') return; // merge waits until the files are in order; the MERGE button is first and highlighted
-  // A short "getting ready" moment first, so the ring doesn't jump at the visitor.
-  preparing(files).then(() => openRing({ targets, files, x, y, count: added.length, subtitle: T('ring.file', { n: added.length }), modal: true }));
+  // Dropped files: the ring of formats opens where they were let go, after a short "getting ready" moment so it doesn't
+  // jump at the visitor. Files chosen any other way are already on the working screen, with the same choices as buttons.
+  if (x !== undefined) preparing(files).then(() => openRing({ targets, files, x, y, count: added.length, subtitle: T('ring.file', { n: added.length }), modal: true }));
 }
 // A small card with a spinner and a filling bar, shown for about a second and a half.
 function preparing(files) {
@@ -2983,19 +2868,18 @@ function preparing(files) {
 function renderTray() {
   const t = $('tray');
   t.innerHTML = '';
-  if (!tray.length) { t.innerHTML = `<span class="tray-empty">${esc(T('tray.empty'))}</span>`; }
   for (const it of tray) {
-    const el = document.createElement('span');
+    const el = document.createElement('div');
     el.className = 'chip'; el.style.setProperty('--k', kv(KINDS[it.kind].color));
     // With several files the order matters (merge follows it), so each one shows its first page.
     const many = tray.length > 1, pic = many && (it.kind === 'pdf' || it.kind === 'image');
     if (pic && it.kind === 'image' && !it.thumb) it.thumb = URL.createObjectURL(it.file);
     if (pic && it.kind === 'pdf' && !it.thumb && !it.thumbing) { it.thumbing = true; pdfThumb(it.file, 64).then(r => { it.thumb = r.url; it.pages = r.pages; if (tray.includes(it)) renderTray(); }).catch(() => {}); }
-    const idx = tray.indexOf(it);
-    el.innerHTML = `${pic && it.thumb ? `<img class="chip-pg" src="${it.thumb}" alt="">` : '<span class="dot"></span>'}<span class="nm" title="${esc(it.file.name)}">${esc(it.file.name)}</span><span class="sz">${it.pages ? esc(T('job.pages', { n: it.pages })) + ' · ' : ''}${fmtSize(it.file.size)}</span>${many && idx > 0 ? `<button type="button" class="chip-up" aria-label="${esc(T('tray.up', { name: it.file.name }))}" title="${esc(T('tray.up', { name: it.file.name }))}">&#8592;</button>` : ''}<button type="button" class="chip-x" aria-label="${esc(T('tray.remove', { name: it.file.name }))}">&times;</button>`;
+    const idx = tray.indexOf(it), name = esc(it.file.name), up = esc(T('tray.up', { name: it.file.name })), off = esc(T('tray.remove', { name: it.file.name }));
+    el.innerHTML = `${pic && it.thumb ? `<img class="chip-pg" src="${it.thumb}" alt="">` : '<span class="dot"></span>'}<span class="nm" title="${name}">${name}</span><span class="sz">${it.pages ? esc(T('job.pages', { n: it.pages })) + ' · ' : ''}${fmtSize(it.file.size)}</span>${many && idx > 0 ? `<button type="button" class="chip-up" aria-label="${up}" title="${up}">${ICO.up}</button>` : ''}<button type="button" class="chip-x" aria-label="${off}" title="${off}">${ICO.x}</button>`;
     el.querySelector('.chip-x').onclick = () => { tray = tray.filter(x => x !== it); if (it.thumb && it.kind === 'image') URL.revokeObjectURL(it.thumb); renderTray(); };
-    const up = el.querySelector('.chip-up'); if (up) up.onclick = () => { tray.splice(idx, 1); tray.splice(idx - 1, 0, it); renderTray(); const b = $('tray').children[idx - 1]?.querySelector('.chip-up, .chip-x'); if (b) b.focus(); };
-    if (tray.length > 1) { // drag chips to set the order, which a merge follows
+    const upBtn = el.querySelector('.chip-up'); if (upBtn) upBtn.onclick = () => { tray.splice(idx, 1); tray.splice(idx - 1, 0, it); renderTray(); const b = $('tray').children[idx - 1]?.querySelector('.chip-up, .chip-x'); if (b) b.focus(); };
+    if (tray.length > 1) { // drag files to set the order, which a merge follows
       el.draggable = true; el.title = T('tray.drag'); el.dataset.id = it.id;
       el.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-lunaverta-chip', String(it.id)); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); });
       el.addEventListener('dragend', () => el.classList.remove('dragging'));
@@ -3004,7 +2888,8 @@ function renderTray() {
         const id = +e.dataTransfer.getData('text/x-lunaverta-chip'); if (!id || id === it.id) return;
         e.preventDefault();
         const from = tray.findIndex(x => x.id === id), moved = tray.splice(from, 1)[0];
-        const r = el.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+        // under each other: above or below the middle; side by side (after the first result): left or right of it
+        const r = el.getBoundingClientRect(), beside = getComputedStyle(t).display === 'flex', after = beside ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
         tray.splice(tray.indexOf(it) + (after ? 1 : 0), 0, moved);
         renderTray();
       });
@@ -3014,15 +2899,24 @@ function renderTray() {
   const targets = fileTargets(tray.map(x => x.file));
   if (PRESET && targets.includes(PRESET)) targets.unshift(...targets.splice(targets.indexOf(PRESET), 1));
   $('targets').hidden = !targets.length;
-  const row = $('targetRow'); row.innerHTML = '';
+  // the tool in use gets a button of its own above the other choices
+  const row = $('targetRow'), first = $('targetMain'); row.innerHTML = first.innerHTML = '';
   for (const tg of targets) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'tgt' + (tg === PRESET ? ' preset' : ''); b.style.setProperty('--k', kv(OUT[tg].k)); b.textContent = label(tg);
+    const b = document.createElement('button'), own = tg === PRESET;
+    b.type = 'button'; b.className = 'tgt' + (own ? ' preset' : ''); b.textContent = OUT[tg].tool ? T('tgt.' + tg) : tg.toUpperCase();
     b.onclick = () => runBatch(tray.map(x => x.file), tg);
-    row.appendChild(b);
+    b.onmouseenter = b.onfocus = () => tip(tg); b.onmouseleave = b.onblur = () => tip();
+    (own ? first : row).appendChild(b);
   }
-  $('clearTray').disabled = !tray.length;
+  first.hidden = !first.childElementCount; $('targetLabel').textContent = T(tray.length > 1 ? 'convertAll' : 'rd.pick'); tip();
+  $('files').classList.toggle('order', PRESET === 'merge' || PRESET === 'altmerge');
+  workScreen();
 }
+// One line under the choices that says what the one under the pointer does
+function tip(t) { const k = 'rd.' + t; $('targetTip').textContent = !t ? '' : T(k) !== k ? T(k) : T('rd.format', { t: label(t) }); }
+// Small icons for the buttons in the lists
+const ico = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICO = { up: ico('M12 19V5m-6 6 6-6 6 6'), x: ico('M6 6l12 12M18 6 6 18'), more: ico('M5 12h.01M12 12h.01M19 12h.01').replace('stroke-width="2"', 'stroke-width="3"') };
 
 // ---------- running jobs ----------
 function newJob(srcName, target, kindColor) {
@@ -3047,6 +2941,7 @@ async function finishJob(j, outs) {
     if (outs[0].noteKey) { j.noteKey = outs[0].noteKey; j.noteVars = outs[0].noteVars; }
   }
   if (/^image\//.test(j.out.blob.type)) j.url = URL.createObjectURL(j.out.blob);
+  j.adjust = outs.length === 1 ? outs[0].adjust : null; j.made = outs.length === 1 ? outs[0].made : null;
   j.status = 'done'; j.progress = 1; renderJob(j); updateFoot();
   if (isPdfOut(j)) pdfPreview(j).catch(() => {}); // locked or odd PDFs simply keep the plain icon
 }
@@ -3094,9 +2989,13 @@ function failJob(j, err) {
 }
 async function runBatch(files, target) {
   closeRing();
-  const o = opts();
-  if (target === 'protect' || target === 'unlock') {
-    o.password = await askPassword(target);
+  const o = opts(), again = j => () => { Object.assign(o, opts()); j.retry(); }; // the same job once more, with the settings as they are now
+  if (target === 'protect') { o.password = await askPassword(target); if (o.password === null) return; }
+  if (target === 'unlock') {
+    // A PDF that opens without a password but may not be printed or copied has no password to ask for.
+    let ask = false;
+    for (const f of files) if (kindOf(f) === 'pdf') { try { const r = await qpdf(new Uint8Array(await f.arrayBuffer()), ['--password=', '--decrypt', '/in.pdf', '/out.pdf']); if (!r.out) ask = true; } catch (e) { ask = true; } }
+    o.password = ask ? await askPassword(target) : '';
     if (o.password === null) return;
   }
   if (target === 'extract') {
@@ -3113,7 +3012,7 @@ async function runBatch(files, target) {
   }
   if (target === 'split') {
     const a = await askOptions(T('split.title'), [{ id: 'mode', type: 'radio', value: 'each', options: [['each', T('split.each'), T('split.eachD')], ['n', T('split.n'), T('split.nD')], ['size', T('split.size'), T('split.sizeD')]] },
-      { id: 'n', label: T('split.nLabel'), value: '2' }, { id: 'mb', label: T('split.mbLabel'), value: '10' }]);
+      { id: 'n', label: T('split.nLabel'), value: '2', num: true, when: ['mode', 'n'] }, { id: 'mb', label: T('split.mbLabel'), value: '10', num: true, when: ['mode', 'size'] }]);
     if (!a) return; o.split = a;
   }
   if (target === 'nup') {
@@ -3124,7 +3023,9 @@ async function runBatch(files, target) {
     const a = await askOptions(T('crop.title'), [{ id: 'mode', type: 'radio', value: 'trim', options: [['trim', T('crop.trim'), T('crop.trimD')], ['a4', T('crop.a4'), T('crop.a4D')], ['letter', T('crop.letter'), T('crop.letterD')]] }]);
     if (!a) return; o.crop = a.mode;
   }
-  if (target === 'xlsx' && files.some(f => kindOf(f) === 'pdf')) {
+  // One PDF to Excel opens the window with the page and the sheet when it has been read; several are asked about once.
+  const tables = target === 'xlsx' ? files.filter(f => kindOf(f) === 'pdf').length : 0;
+  if (tables > 1) {
     const a = await askOptions(T('xl.title'), [{ id: 'mode', type: 'radio', value: 'auto', options: [['few', T('xl.few'), T('xl.fewD')], ['auto', T('xl.auto'), T('xl.autoD')], ['many', T('xl.many'), T('xl.manyD')]] }]);
     if (!a) return; o.xlCols = a.mode;
   }
@@ -3165,7 +3066,8 @@ async function runBatch(files, target) {
   if (target === 'merge') {
     if (!canMerge(ok.map(x => x.kind))) { toast(T('toast.mergeTwo')); return; }
     const j = newJob(`${ok.length} ${T('job.files')}`, 'merge');
-    j.label = T('merge.name') + '.pdf'; j.srcLabel = 'PDF';
+    j.label = T('merge.name') + '.pdf'; j.what = `${T('work.n', { n: ok.length })} \u2192 PDF`;
+    j.uses = ok.map(x => [x.kind, 'merge']); if (ok.some(x => x.kind === 'image')) j.again = again(j);
     track(j, async () => [{ name: T('merge.name') + '.pdf', blob: await mergeToPDF(ok.map(x => x.f), o, p => setProgress(j, p)) }]);
     return;
   }
@@ -3175,7 +3077,7 @@ async function runBatch(files, target) {
   const imgs = ok.filter(x => x.kind === 'image');
   if (target === 'pdf' && o.merge && imgs.length > 1) {
     const j = newJob(`${imgs.length} images`, 'pdf');
-    j.label = 'images-merged.pdf';
+    j.label = 'images-merged.pdf'; j.what = `${T('work.n', { n: imgs.length })} \u2192 PDF`; j.uses = [['image', 'pdf']]; j.again = again(j);
     track(j, async () => {
       const cs = [];
       for (let i = 0; i < imgs.length; i++) {
@@ -3188,14 +3090,19 @@ async function runBatch(files, target) {
   }
   for (const x of ok) {
     if (target === 'pdf' && o.merge && imgs.length > 1 && x.kind === 'image') continue;
-    const j = newJob(x.f.name, target); j.src = x.f;
-    track(j, () => CONVERT[x.kind](x.f, target, o, p => setProgress(j, p)));
+    const j = newJob(x.f.name, target); j.src = x.f; j.again = again(j);
+    const run = track(j, () => CONVERT[x.kind](x.f, target, o, p => setProgress(j, p)));
+    if (tables === 1 && x.kind === 'pdf') run.then(() => { if (j.status === 'done' && j.adjust && !document.querySelector('dialog[open]')) return openColumns(j); }).catch(e => toast(e.message));
   }
 }
 // Runs a job, and keeps how it was run, so a failed file can be tried again with the same
 // settings (the other files in the batch keep their results).
 function track(j, run) {
-  j.retry = () => { j.status = 'working'; j.error = ''; j.progress = 0; renderJob(j); updateFoot(); track(j, run); };
+  j.retry = () => {
+    if (j.url) URL.revokeObjectURL(j.url);
+    Object.assign(j, { status: 'working', error: '', progress: 0, t0: 0, out: null, url: null, preview: null, pages: 0, noteKey: null, made: null, adjust: null, saved: false });
+    renderJob(j); updateFoot(); track(j, run);
+  };
   j.waiting = true;
   return schedule(async () => {
     j.waiting = false;
@@ -3216,45 +3123,64 @@ function stateText(j) {
   const pct = Math.round(j.progress * 100) + '%', el = performance.now() - (j.t0 || performance.now());
   return j.progress > .04 && j.progress < .98 && el > 3000 ? pct + ' · ' + fmtLeft(el * (1 - j.progress) / j.progress) : pct;
 }
-function setProgress(j, p) { if (j.cancelled) throw new Error(STOPPED); if (!j.t0) j.t0 = performance.now(); j.progress = p; const bar = j.el && j.el.querySelector('.bar'); if (bar) { bar.style.strokeDashoffset = 100.5 * (1 - p); j.el.querySelector('.ring-progress').classList.remove('spin'); } const st = j.el && j.el.querySelector('.state'); if (st) st.textContent = stateText(j); }
+// How far a file has come, as the moon: a thin crescent at the start, full when it is done.
+// The lit part is the right half of the disc plus or minus the ellipse that divides day from night.
+const moonPath = p => { p = Math.min(1, Math.max(0, p)); return `M12 3A9 9 0 0 1 12 21A${(9 * Math.abs(1 - 2 * p)).toFixed(2)} 9 0 0 ${p < .5 ? 0 : 1} 12 3Z`; };
+const moon = (p, spin) => `<svg class="moon${spin ? ' spin' : ''}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="${moonPath(p)}"/></svg>`;
+function setProgress(j, p) {
+  if (j.cancelled) throw new Error(STOPPED);
+  if (!j.t0) j.t0 = performance.now();
+  j.progress = p;
+  const m = j.el && j.el.querySelector('.moon'); if (m) { m.classList.remove('spin'); m.querySelector('path').setAttribute('d', moonPath(p)); }
+  const st = j.el && j.el.querySelector('.state'); if (st) st.textContent = stateText(j);
+}
 
 const SHRINKS = new Set(['shrink', 'vshrink', 'imgedit', 'grey', 'clean', 'jpg', 'webp']);
 function renderJob(j, isNew) {
   if (!j.el) { j.el = document.createElement('div'); }
   const el = j.el;
   el.className = 'row ' + j.status; el.style.setProperty('--k', kv(j.k));
-  const name = j.out ? j.out.name : (j.label || base(j.srcName) + '.' + (OUT[j.target].tool ? 'pdf' : j.target));
+  const name = j.out ? j.out.name : j.status === 'err' ? j.srcName : (j.label || base(j.srcName) + '.' + (OUT[j.target].tool ? 'pdf' : j.target));
   const srcExt = j.srcLabel || ext(j.srcName) || T('job.files');
-  let thumb;
-  if (j.status === 'working') thumb = `<svg class="ring-progress spin" viewBox="0 0 36 36" aria-hidden="true"><circle class="trk" cx="18" cy="18" r="16"/><circle class="bar" cx="18" cy="18" r="16" stroke-dasharray="100.5" stroke-dashoffset="${100.5 * (1 - Math.max(.25, j.progress))}"/></svg>`;
-  else if (j.url || j.preview) thumb = `<img src="${j.url || j.preview}" alt=""${j.preview ? ' class="page"' : ''}>`;
-  else thumb = esc(j.status === 'err' ? '!' : OUT[j.target].tool ? (ext(name) || 'pdf') : j.target);
+  const pic = j.status === 'done' && (j.url || j.preview) ? `<img class="pic${j.preview ? ' page' : ''}" src="${j.url || j.preview}" alt="">` : '';
+  const sign = j.status === 'err' ? '<span class="bad" aria-hidden="true">!</span>' : j.status === 'done' ? moon(1) : moon(j.progress || .22, !j.progress);
   // Tools that make files smaller say how much: 8.4 MB → 2.1 MB · 75 % smaller
-  const pct = j.status === 'done' && j.src && SHRINKS.has(j.target) && !/\.zip$/i.test(j.out.name) ? Math.round(100 * (1 - j.out.blob.size / j.src.size)) : 0;
-  const state = j.status === 'working' ? stateText(j) : j.status === 'done' ? (pct >= 1 ? T('job.smaller', { a: fmtSize(j.src.size), b: fmtSize(j.out.blob.size), p: pct }) : fmtSize(j.out.blob.size)) : '';
-  const note = [j.noteKey ? T(j.noteKey, j.noteVars) : '', j.pages ? T('job.pages', { n: j.pages }) : ''].filter(Boolean).join(' · ');
+  const pct = j.status === 'done' && j.src && SHRINKS.has(j.target) && !/\.zip$/i.test(j.out.name) ? Math.min(99, Math.round(100 * (1 - j.out.blob.size / j.src.size))) : 0; // never "100 % smaller": something is left
+  const state = j.status === 'working' ? stateText(j) : pct >= 1 ? T('job.smaller', { a: fmtSize(j.src.size), b: fmtSize(j.out.blob.size), p: pct }) : '';
+  // "75 % smaller" is already said with the sizes, so it is not said twice
+  const note = [j.made ? T('xl.made', j.made) : '', j.noteKey && !(pct >= 1 && /\.saved$/.test(j.noteKey)) ? T(j.noteKey, j.noteVars) : '', j.pages ? T('job.pages', { n: j.pages }) : ''].filter(Boolean).join(' · ');
   const next = j.status === 'done' ? nextSteps(j) : [];
-  el.innerHTML = `<div class="thumb">${thumb}</div>
-    <div class="info"><span class="fn" title="${esc(name)}">${esc(name)}</span>
-    <span class="meta"><span class="route">${esc(srcExt.toUpperCase())} &rarr; <b>${esc(label(j.target))}</b></span><span class="state">${esc(state)}</span>${note ? `<span>${esc(note)}</span>` : ''}${j.error ? `<span class="msg">${esc(j.error)}</span>` : ''}</span></div>
-    <div class="acts">${j.status === 'working' ? `<button class="btn sm ghost stop" type="button">${esc(T('job.stop'))}</button>` : j.status === 'done' ? `${canShareFiles ? `<button class="btn sm ghost share" type="button">${esc(T('job.share'))}</button>` : ''}<button class="btn sm save" type="button">${esc(T(j.saved ? 'job.saved' : 'job.save'))}</button>` : j.status === 'err' ? `${j.error === T('err.pdf.locked') && j.src && j.target !== 'unlock' ? `<button class="btn sm unlock" type="button">${esc(T('tgt.unlock'))}</button>` : j.retry ? `<button class="btn sm retry" type="button">${esc(T('job.retry'))}</button>` : ''}<button class="btn sm ghost dismiss" type="button">${esc(T('job.dismiss'))}</button>` : ''}</div>
+  const what = j.what || `${srcExt.toUpperCase()} → ${OUT[j.target].tool ? T('tgt.' + j.target) : j.target.toUpperCase()}`, btn = (cls, text, main) => `<button class="btn sm ${cls}${main ? ' primary' : ''}" type="button">${esc(text)}</button>`;
+  const cont = T('next.h').replace(/[\s\u00a0]*:$/, '');
+  const acts = j.status === 'working' ? btn('ghost stop', T('job.stop'))
+    : j.status === 'done' ? (next.length ? `<button class="btn sm ghost more" type="button" aria-expanded="false" aria-label="${esc(cont)}" title="${esc(cont)}">${ICO.more}</button>` : '') + (canShareFiles ? btn('ghost share', T('job.share')) : '') + (j.adjust ? btn('ghost adjust', T('xl.adjust')) : '') + btn('save', T(j.saved ? 'job.saved' : 'job.save'), !j.saved)
+    : (j.error === T('err.pdf.locked') && j.src && j.target !== 'unlock' ? btn('unlock', T('tgt.unlock'), true) : j.retry ? btn('retry', T('job.retry')) : '') + btn('ghost dismiss', T('job.dismiss'));
+  el.innerHTML = `<div class="c-file">${sign}${pic}<span class="fn" title="${esc(name)}">${esc(name)}</span></div>
+    <div class="meta"><span class="route">${esc(what)}</span>${state ? `<span class="state">${esc(state)}</span>` : ''}${note ? `<span>${esc(note)}</span>` : ''}${j.error ? `<span class="msg">${esc(j.error)}</span>` : ''}</div>
+    <div class="c-size">${j.status === 'done' ? esc(fmtSize(j.out.blob.size)) : ''}</div>
+    <div class="acts">${acts}</div>
     ${next.length ? `<div class="next"><span>${esc(T('next.h'))}</span>${next.map(t => `<button type="button" class="nx" data-next="${t}">${esc(OUT[t] && OUT[t].tool ? T('tgt.' + t) : t.toUpperCase())}</button>`).join('')}</div>` : ''}`;
   el.querySelectorAll('[data-next]').forEach(b => { b.onclick = () => continueWith(j, b.dataset.next).catch(e => toast(e.message)); });
+  const mo = el.querySelector('.more'); if (mo) mo.onclick = () => { j.open = !el.classList.contains('open'); openNext(); };
   const sh = el.querySelector('.share'); if (sh) sh.onclick = async () => { try { await navigator.share({ files: [new File([j.out.blob], j.out.name, { type: j.out.blob.type })], title: j.out.name }); } catch (e) { if (e.name !== 'AbortError') toast(T('save.failed')); } };
   const sv = el.querySelector('.save'); if (sv) sv.onclick = async () => { if (await saveFile(j.out.name, j.out.blob, sv)) j.saved = true; };
+  const ad = el.querySelector('.adjust'); if (ad) ad.onclick = () => openColumns(j).catch(e => toast(e.message));
   const rt = el.querySelector('.retry'); if (rt) rt.onclick = () => j.retry();
   const sp = el.querySelector('.stop'); if (sp) sp.onclick = () => { j.cancelled = true; jobs = jobs.filter(x => x !== j); el.remove(); updateFoot(); toast(T('job.stopped')); };
   const ul = el.querySelector('.unlock'); if (ul) ul.onclick = () => { jobs = jobs.filter(x => x !== j); el.remove(); updateFoot(); runBatch([j.src], 'unlock'); };
   const dm = el.querySelector('.dismiss'); if (dm) dm.onclick = () => { jobs = jobs.filter(x => x !== j); el.remove(); updateFoot(); };
   if (isNew) $('manifest').prepend(el);
+  openNext();
+}
+// "Continue with this file": open when there is one result, behind a small button when there are several
+function openNext() {
+  for (const j of jobs) { const on = j.open ?? jobs.length === 1; if (!j.el) continue; j.el.classList.toggle('open', on); const b = j.el.querySelector('.more'); if (b) b.setAttribute('aria-expanded', String(on)); }
 }
 function updateFoot() {
-  const done = jobs.filter(j => j.status === 'done');
-  $('emptyOut').hidden = jobs.length > 0;
-  $('saveAll').disabled = done.length < 1;
-  $('clearOut').disabled = !jobs.length || jobs.some(j => j.status === 'working');
-  const w = jobs.filter(j => j.status === 'working').length;
-  $('outCount').textContent = jobs.length ? (w ? T('out.converting', { n: w }) : T('out.ready', { n: done.length })) : '';
+  const done = jobs.filter(j => j.status === 'done').length, busy = jobs.filter(j => j.status === 'working').length;
+  $('saveAll').disabled = done < 2; // one file is saved from its own line
+  $('clearOut').disabled = busy > 0;
+  openNext(); workScreen();
 }
 
 // ---------- saving ----------
@@ -3303,14 +3229,131 @@ async function saveFile(filename, blob, btn) {
 $('saveAll').onclick = async () => {
   const done = jobs.filter(j => j.status === 'done');
   if (!done.length) return;
-  if (done.length === 1) return saveFile(done[0].out.name, done[0].out.blob, $('saveAll'));
   const b = $('saveAll'); b.disabled = true; b.textContent = T('out.zipping');
   try { const z = await zipOf(done.map(j => j.out)); saveFile('lunaverta-converted.zip', z); }
   catch (e) { toast(e.message); }
   finally { b.textContent = T('out.saveAll'); updateFoot(); }
 };
-$('clearOut').onclick = () => { jobs.forEach(j => j.url && URL.revokeObjectURL(j.url)); jobs = jobs.filter(j => j.status === 'working'); $('manifest').querySelectorAll('.row:not(.working)').forEach(r => r.remove()); updateFoot(); };
-$('clearTray').onclick = () => { tray = []; renderTray(); };
+// "Clear list": the files and the results, and the page is back at the start
+function clearList() {
+  tray.forEach(it => { if (it.thumb && it.kind === 'image') URL.revokeObjectURL(it.thumb); }); tray = [];
+  jobs.forEach(j => j.url && j.status !== 'working' && URL.revokeObjectURL(j.url)); jobs = jobs.filter(j => j.status === 'working');
+  $('manifest').querySelectorAll('.row:not(.working)').forEach(r => r.remove());
+  renderTray(); updateFoot();
+}
+$('clearOut').onclick = clearList;
+
+// ---------- the working screen ----------
+// As soon as there are files or results, the page becomes a place to work: the tools to the left, the files and
+// results in the middle, and the settings that matter for them to the right. When the list is cleared, the page is back.
+const root = document.documentElement, toolNav = document.querySelector('.tools'), wide = matchMedia('(min-width: 1100px)');
+const PAGE = { tool: MAIN.dataset.tool || '', preset: PRESET, mode: MAIN.dataset.mode || '', name: $('h-work').textContent };
+let tool = PAGE.tool;
+function workScreen() {
+  const on = tray.length > 0 || jobs.length > 0, busy = jobs.filter(j => j.status === 'working').length, done = jobs.filter(j => j.status === 'done').length;
+  $('outCount').textContent = jobs.length ? [busy ? T('out.converting', { n: busy }) : '', done ? T('out.ready', { n: done }) : ''].filter(Boolean).join(' · ') : tray.length ? T('work.n', { n: tray.length }) : '';
+  $('work').classList.toggle('has-jobs', jobs.length > 0);
+  if (on !== root.classList.contains('working')) {
+    root.classList.toggle('working', on); $('work').hidden = !on;
+    if (!on && tool !== PAGE.tool) useTool(PAGE);
+    (on ? MAIN : document.querySelector('.hero-text')).append($('options'));
+    $('options').hidden = true; $('optAgain').hidden = true;
+    for (const id of ['optToggle', 'optPre']) $(id).setAttribute('aria-expanded', 'false');
+    sideMenu(); scrollTo(0, 0);
+    if (on) $('h-work').focus({ preventScroll: true }); // the button that was pressed is gone; carry on from the heading
+  }
+  relevantOptions();
+}
+// The list of tools works as a menu here: the groups fold, and a tool picked in it is used on the files that are already open.
+function sideMenu() {
+  const on = root.classList.contains('working') && wide.matches, box = $('toolFind'), hint = T('tools.find');
+  box.placeholder = on ? hint.split(',')[0] : hint;
+  for (const g of toolNav.querySelectorAll('.tg')) {
+    const h = g.querySelector('h3'), name = h.dataset.name || (h.dataset.name = h.textContent);
+    g.classList.remove('open');
+    if (on) h.innerHTML = `<button type="button" aria-expanded="false"><span>${esc(name)}</span><small>${g.querySelectorAll('li').length}</small></button>`; else h.textContent = name;
+  }
+  recentTools();
+}
+wide.addEventListener('change', () => { sideMenu(); relevantOptions(); });
+function useTool(t) {
+  tool = t.tool; PRESET = MAIN.dataset.preset = t.preset; MAIN.dataset.mode = t.mode; $('h-work').textContent = t.name;
+  toolNav.querySelectorAll('.tg a').forEach(a => { if (a.dataset.t === tool) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  recentTools();
+}
+const fitsTool = (preset, files) => {
+  if (!preset || !files.length) return false;
+  const kinds = files.map(kindOf);
+  if (preset === 'merge') return kinds.some(k => k === 'pdf' || k === 'image');
+  if (preset === 'prices' || preset === 'compare') return kinds.includes('pdf');
+  return files.some(f => targetsFor(f, preset).includes(preset));
+};
+toolNav.addEventListener('click', e => {
+  const b = e.target.closest('.tg h3 button');
+  if (b) { const open = b.closest('.tg').classList.toggle('open'); b.setAttribute('aria-expanded', String(open)); return; }
+  const a = e.target.closest('a[data-t]');
+  if (!a || !root.classList.contains('working') || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (fitsTool(a.dataset.p, tray.map(x => x.file))) {
+    e.preventDefault();
+    if (find.value) { find.value = ''; find.dispatchEvent(new Event('input')); }
+    useTool({ tool: a.dataset.t, preset: a.dataset.p, mode: a.dataset.m || '', name: a.textContent });
+    rememberTool(); renderTray(); scrollTo(0, 0);
+    // Merge with only one file here: say what is missing instead of doing nothing
+    if (a.dataset.p === 'merge' && !canMerge(tray.map(x => x.kind))) { toast(T('toast.mergeTwo')); return; }
+    afterAdd(tray.slice());
+  } else { // it can't use these files: its page opens beside this one, so nothing here is lost
+    a.target = '_blank'; setTimeout(() => a.removeAttribute('target'));
+  }
+});
+// "Tools" at the top: straight to the search field
+document.querySelector('.top-nav a[href="#h-tools"]')?.addEventListener('click', e => {
+  if (root.classList.contains('working')) { e.preventDefault(); toolNav.scrollIntoView({ block: 'nearest' }); }
+  if (wide.matches) setTimeout(() => $('toolFind').focus({ preventScroll: true }), 60);
+});
+// The last three tools used (their names only, kept in this browser), at the top of the list
+const RECENT = 'lunaverta-recent';
+const recentIds = () => { try { const l = JSON.parse(localStorage.getItem(RECENT) || '[]'); return Array.isArray(l) ? l.filter(x => typeof x === 'string') : []; } catch (e) { return []; } };
+function rememberTool() {
+  if (!tool) return;
+  try { localStorage.setItem(RECENT, JSON.stringify([tool, ...recentIds().filter(x => x !== tool)].slice(0, 4))); } catch (e) {}
+  recentTools();
+}
+function recentTools() {
+  const box = $('recent'), on = root.classList.contains('working');
+  const links = recentIds().filter(id => on || id !== tool).slice(0, 3).map(id => toolNav.querySelector(`.tg a[data-t="${CSS.escape(id)}"]`)).filter(Boolean);
+  box.hidden = !links.length;
+  box.querySelector('ul').replaceChildren(...links.map(a => { const li = document.createElement('li'), c = a.cloneNode(true); li.append(c); return li; }));
+}
+document.addEventListener('lv-files', rememberTool);
+
+// Settings: which ones matter when a file of this kind becomes this format
+const PIC = ['image', 'pdf', 'video'];
+const OPT_USE = {
+  quality: (k, t) => (PIC.includes(k) && (t === 'jpg' || t === 'webp')) || (k === 'image' && (t === 'pdf' || t === 'merge')),
+  size: (k, t) => (PIC.includes(k) && ['png', 'jpg', 'webp', 'gif', 'bmp'].includes(t)) || (k === 'image' && (t === 'pdf' || t === 'merge')),
+  merge: (k, t) => k === 'image' && t === 'pdf',
+  pdfq: (k, t) => k === 'doc' && t === 'pdf',
+  ocr: (k, t) => t === 'ocr' || (k === 'pdf' && t === 'xlsx'),
+  kbps: (k, t) => t === 'mp3',
+  gif: (k, t) => k === 'video' && t === 'gif'
+};
+const ONE_KIND = { 'heic-to-jpg': 'image', 'png-to-jpg': 'image', 'webp-to-jpg': 'image', 'pdf-to-jpg': 'pdf', 'images-to-pdf': 'image', 'word-to-pdf': 'doc', 'excel-to-pdf': 'data', 'powerpoint-to-pdf': 'slides', 'publisher-to-pdf': 'publisher', 'video-to-mp3': 'video' };
+const usesOf = j => j.uses || (j.src ? [[kindOf(j.src), j.target]] : []);
+function relevantOptions() {
+  const on = root.classList.contains('working'), pairs = on ? [...jobs.flatMap(usesOf), ...tray.flatMap(x => (PRESET ? [PRESET] : targetsFor(x.file)).map(t => [x.kind, t]))]
+    : PRESET ? (ONE_KIND[tool] ? [ONE_KIND[tool]] : Object.keys(KINDS)).map(k => [k, PRESET]) : [];
+  let any = false;
+  document.querySelectorAll('#options [data-opt]').forEach(el => { const use = pairs.some(([k, t]) => OPT_USE[el.dataset.opt](k, t)); el.hidden = !use; any = any || use; });
+  $('optPre').hidden = on || !any;
+  const none = !any && $('optAskWrap').hidden; MAIN.classList.toggle('no-opts', none); $('optToggle').hidden = none;
+}
+for (const id of ['optToggle', 'optPre']) $(id).onclick = () => { const o = $('options'), open = o.hidden; o.hidden = !open; $(id).setAttribute('aria-expanded', String(open)); if (open) o.scrollIntoView({ block: 'nearest' }); };
+// A setting changed after the files were made: offer to make them again with it
+$('options').addEventListener('input', e => {
+  const l = e.target.closest('[data-opt]'); if (!l) return;
+  if (jobs.some(j => j.status === 'done' && j.again && usesOf(j).some(([k, t]) => OPT_USE[l.dataset.opt](k, t)))) $('optAgain').hidden = false;
+});
+$('optAgain').onclick = () => { $('optAgain').hidden = true; jobs.filter(j => j.status === 'done' && j.again && usesOf(j).some(([k, t]) => Object.values(OPT_USE).some(f => f(k, t)))).forEach(j => j.again()); };
 
 // ---------- the ring ----------
 const ring = $('ring'), svg = $('ringSvg'), scrim = $('scrim');
@@ -3456,22 +3499,11 @@ async function filesFromFolders(entries) {
 }
 
 // ---------- picking files ----------
-$('pick').onclick = () => $('fileInput').click();
-// Settings stay folded away until someone asks for them.
-$('optToggle').onclick = () => { const o = $('options'), open = o.hidden; o.hidden = !open; $('optToggle').setAttribute('aria-expanded', String(open)); };
-// Remember the last tool page used, and mark it among the shortcuts on the front page.
-try {
-  if (PRESET) localStorage.setItem('lunaverta-last', location.pathname);
-  const last = localStorage.getItem('lunaverta-last');
-  const a = last && [...document.querySelectorAll('.pop-grid a')].find(x => x.getAttribute('href') === last);
-  if (a) { a.classList.add('recent'); a.insertAdjacentHTML('afterbegin', `<span class="pop-tag" data-i18n="pop.recent">${esc(T('pop.recent'))}</span>`); }
-} catch (e) {}
+for (const id of ['pick', 'pick2', 'addMore']) $(id).onclick = () => $('fileInput').click();
 $('fileInput').accept = Object.values(KINDS).flatMap(k => k.exts.map(e => '.' + e)).join(',');
 $('fileInput').onchange = e => {
   const added = addFiles([...e.target.files]); e.target.value = '';
-  if (!added.length) return;
-  const r = $('pick').getBoundingClientRect();
-  afterAdd(added, Math.min(innerWidth / 2, r.left + r.width / 2), Math.min(innerHeight / 2 + 40, r.bottom + 170));
+  afterAdd(added);
 };
 // "Try it with a sample file": a made-up PDF from this site, opened as if the visitor had chosen it
 document.addEventListener('click', async e => {
@@ -3481,7 +3513,7 @@ document.addEventListener('click', async e => {
     const r = await fetch(b.dataset.sample); if (!r.ok) throw new Error(r.status);
     const file = new File([await r.blob()], b.dataset.sample.split('/').pop(), { type: 'application/pdf' });
     const added = addFiles([file]);
-    if (added.length) { const p = $('pick').getBoundingClientRect(); afterAdd(added, Math.min(innerWidth / 2, p.left + p.width / 2), Math.min(innerHeight / 2 + 40, p.bottom + 170)); }
+    afterAdd(added);
   } catch (err) { toast(T('job.failed')); } finally { b.disabled = false; }
 });
 // Paste files or screenshots straight in
@@ -3489,11 +3521,10 @@ addEventListener('paste', e => { const f = [...(e.clipboardData && e.clipboardDa
 
 // ---------- reference grid ----------
 function renderRef() {
-  const chip = x => OUT[x] && OUT[x].tool ? `<span class="fmt tool">${esc(T('tgt.' + x))}</span>` : `<span class="fmt">${esc(x.toUpperCase())}</span>`;
-  $('refGrid').innerHTML = Object.entries(KINDS).map(([id, k]) => `<div class="kind" style="--k:${kv(k.color)}"><h3>${esc(T('kind.' + id))}</h3>
-  <p class="note">${esc(T('note.' + id))}</p>
-  <div class="kind-row"><span class="kind-lbl">${esc(T('ref.from'))}</span><span class="fmts from">${k.exts.filter(e => !SAME[e]).map(e => `<span class="fmt">${esc(e.toUpperCase())}</span>`).join('')}</span></div>
-  <div class="kind-row"><span class="kind-lbl">${esc(T('ref.to'))}</span><span class="fmts to">${k.targets.map(chip).join('')}</span></div></div>`).join('');
+  const name = x => (OUT[x] && OUT[x].tool ? T('tgt.' + x) : x.toUpperCase());
+  $('refGrid').innerHTML = Object.entries(KINDS).map(([id, k]) => `<div class="kind"><h3>${esc(T('kind.' + id))}</h3>
+  <dl><div><dt>${esc(T('ref.from'))}</dt><dd>${k.exts.filter(e => !SAME[e]).map(e => esc(e.toUpperCase())).join(', ')}</dd></div><div><dt>${esc(T('ref.to'))}</dt><dd>${k.targets.map(x => esc(name(x))).join(', ')}</dd></div></dl>
+  <p class="note">${esc(T('note.' + id))}</p></div>`).join('');
 }
 renderRef();
 
@@ -3616,7 +3647,7 @@ window.addEventListener('unhandledrejection', e => reportError(e.reason, 'page')
 // ---------- One-click recipes: a few steps people often need, done in one go ----------
 // Each takes the chosen files and returns finished files, using the same converters as everything else.
 const asFile = o => new File([o.blob], o.name, { type: o.blob.type || '' });
-async function pdfjsDoc(file) { await lib('pdfjs'); pdfjsLib.GlobalWorkerOptions.workerSrc = VENDOR + 'pdf.worker.min.mjs'; return pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_OPTS }).promise; }
+async function pdfjsDoc(file) { await lib('pdfjs'); return pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDF_OPTS }).promise; }
 const RECIPES = {
   // photos or scans of paper → one PDF, small enough for e-mail
   'photos-pdf': { accept: 'image/*,.heic,.heif', async run(files, o, prog) {
@@ -3671,7 +3702,7 @@ const RECIPES = {
 async function runRecipe(id, files) {
   const r = RECIPES[id]; if (!r || !files.length) return;
   const j = newJob(files.length === 1 ? files[0].name : (r.group || 'files'), r.target || 'pdf');
-  j.srcLabel = T('recipe.' + id + '.t');
+  j.what = T('recipe.' + id + '.t');
   // "kept the original" would be misleading after earlier steps changed the file
   const tidy = outs => outs.map(x => (x.noteKey === 'shrink.kept' ? { name: x.name, blob: x.blob } : x));
   try { await finishJob(j, tidy(await r.run(files, opts(), p => setProgress(j, Math.min(.99, p))))); }
@@ -3689,10 +3720,7 @@ document.addEventListener('click', e => {
 // ---------- QR code generator (its own page) ----------
 // The code is made right here and holds the text itself, so there is no redirect link that could track or expire.
 async function openQR() {
-  const panel = document.querySelector('.panel'); if (!panel) return;
-  await lib('qr');
-  qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s));
-  document.querySelectorAll('.main > .panel').forEach(el => { el.hidden = true; }); // no file list on this page
+  const hero = document.querySelector('.hero-text'); if (!hero) return;
   const box = document.createElement('section'); box.className = 'qr-panel';
   const f = (id, key, type = 'text', extra = '') => `<label>${esc(T(key))}<input id="${id}" type="${type}" ${extra}></label>`;
   box.innerHTML = `<h2 id="h-qr" class="sr-only">${esc(T('qr.h'))}</h2>
@@ -3712,9 +3740,11 @@ async function openQR() {
       <p class="pw-note">${esc(T('qr.note'))}</p>
     </div><div class="qr-out"><canvas id="qrCanvas" width="512" height="512" aria-label="QR"></canvas><p class="qr-msg" id="qrMsg" aria-live="polite"></p>
       <div class="pw-btns"><button type="button" class="btn sm" id="qrSvg">${esc(T('qr.svg'))}</button><button type="button" class="btn sm primary" id="qrPng">${esc(T('qr.png'))}</button></div></div></div>`;
-  panel.after(box);
+  hero.after(box); rememberTool();
+  await lib('qr');
+  qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s));
   const $q = id => box.querySelector('#' + id), type = () => box.querySelector('input[name="qrType"]:checked').value;
-  const escW = v => String(v).replace(/([\;,:"])/g, '\\$1'), escV = v => String(v).replace(/([\;,])/g, '\\$1').replace(/\n/g, '\\n');
+  const escW = v => String(v).replace(/([\\;,:"])/g, '\\$1'), escV = v => String(v).replace(/([\\;,])/g, '\\$1').replace(/\n/g, '\\n');
   const payload = () => {
     const t = type();
     if (t === 'link') return $q('qrText').value.trim();
@@ -3799,15 +3829,15 @@ if (PRESET === 'qr') openQR().catch(e => toast(e.message));
 
 // The PDF editor (editor.js) uses these.
 window.LVApp = {
-  T, esc, lib, VENDOR, PDF_OPTS, viewRect, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, askOptions,
-  openTools(files) { const added = addFiles(files); afterAdd(added, innerWidth / 2, innerHeight / 2); },
+  T, esc, lib, VENDOR, PDF_OPTS, viewRect, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, pdfjsDoc, ocrRead, askOptions,
+  openTools(files) { const added = addFiles(files); afterAdd(added); },
   addResult(srcName, target, outs, saved) { const j = newJob(srcName, target); j.srcLabel = 'PDF'; j.saved = !!saved; finishJob(j, outs).catch(e => failJob(j, e)); }
 };
 function gifLabels() { document.querySelectorAll('#optGif option').forEach(op => { op.textContent = T('opt.gifN', { n: op.value }); }); }
 gifLabels();
-renderTray(); updateFoot();
+renderTray(); updateFoot(); sideMenu();
 document.addEventListener('lv-lang', () => {
-  gifLabels(); renderTray(); renderRef(); updateFoot();
+  gifLabels(); renderTray(); renderRef(); updateFoot(); recentTools();
   jobs.forEach(j => renderJob(j));
   if (ringState) closeRing();
   if (!$('saveAll').disabled || $('saveAll').textContent) $('saveAll').textContent = T('out.saveAll');
@@ -3822,7 +3852,6 @@ document.addEventListener('click', e => {
   const d = document.createElement('dialog');
   d.className = 'pw-dialog coffee-dialog';
   d.innerHTML = `<form method="dialog">
-    <div class="coffee-cup" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3c0 1.2 1 1.4 1 2.6M12 3c0 1.2 1 1.4 1 2.6"/></svg></div>
     <h2>${esc(T('coffee.title'))}</h2>
     <p>${esc(T('coffee.text'))}</p>
     <a class="btn primary coffee-open" href="${MOBILEPAY_URL}" target="_blank" rel="noopener">${esc(T('coffee.open'))}</a>
@@ -3891,7 +3920,7 @@ if (new URLSearchParams(location.search).has('shared') && 'caches' in window) {
   caches.open('lunaverta-share').then(async c => {
     const keys = await c.keys(), files = [];
     for (const k of keys) { const r = await c.match(k); const b = await r.blob(); files.push(new File([b], decodeURIComponent(r.headers.get('x-name') || 'file'), { type: b.type })); await c.delete(k); }
-    if (files.length) { const added = addFiles(files); afterAdd(added, innerWidth / 2, innerHeight / 2); }
+    if (files.length) { const added = addFiles(files); afterAdd(added); }
   }).catch(() => {});
 }
 
@@ -3909,7 +3938,7 @@ async function openLaunched(params) {
     try { const V = await loadViewer(); for (let i = 0; i < files.length; i++) await V.open(files[i], params.files[i]); return; } catch (e) { /* fall back to the tools */ }
   }
   const added = addFiles(files);
-  afterAdd(added, innerWidth / 2, innerHeight / 2);
+  afterAdd(added);
 }
 // i18n.js may already have taken the launch (it holds the file while deciding about the language page).
 if (window.LV_LAUNCH) {
@@ -3993,7 +4022,7 @@ addEventListener('online', showNet); addEventListener('offline', showNet); showN
 // so "smaller", "signature" or "flette" find the right tool even when its name says something else.
 document.querySelectorAll('.tg-more').forEach(b => b.addEventListener('click', () => {
   const g = b.closest('.tg'); g.classList.remove('folded'); b.remove();
-  const next = g.querySelectorAll('.tool-grid li')[8]; if (next) next.querySelector('a').focus();
+  const next = g.querySelectorAll('.tool-grid li')[5]; if (next) next.querySelector('a').focus();
 }));
 const find = $('toolFind');
 if (find) {
@@ -4006,17 +4035,13 @@ if (find) {
     nav.classList.toggle('searching', q.length > 0);
     let hits = 0;
     for (const it of items) { const ok = !q.length || q.every(w => it.words.some(x => x.startsWith(w))); it.li.hidden = !ok; if (ok) hits++; }
-    for (const g of groups) {
-      const n = g.querySelectorAll('.tool-grid li:not([hidden])').length, small = g.querySelector('h3 small');
-      g.hidden = q.length > 0 && !n;
-      if (small) { small.dataset.n = small.dataset.n || small.textContent; small.textContent = q.length ? n : small.dataset.n; }
-    }
+    for (const g of groups) g.hidden = q.length > 0 && !g.querySelector('.tool-grid li:not([hidden])');
     none.hidden = hits > 0;
   };
   find.addEventListener('input', run);
   find.addEventListener('keydown', e => {
     if (e.key === 'Escape' && find.value) { find.value = ''; run(); e.preventDefault(); }
-    if (e.key === 'Enter') { const first = nav.querySelector('.tool-grid li:not([hidden]) a'); if (first && find.value.trim()) { e.preventDefault(); location.href = first.href; } }
+    if (e.key === 'Enter') { const first = nav.querySelector('.tool-grid li:not([hidden]) a'); if (first && find.value.trim()) { e.preventDefault(); first.click(); } }
   });
   if (find.value) run(); // the browser may restore the text when going back
 }
@@ -4030,43 +4055,11 @@ if (cl) cl.onclick = async () => {
 if ($('clearAll')) $('clearAll').onclick = async () => {
   const a = await askOptions(T('clear.title'), [{ id: 'saved', type: 'check', label: T('clear.saved') }], 'clear.ok', T('clear.note'));
   if (!a) return;
-  tray = []; renderTray();
-  jobs.forEach(j => j.url && URL.revokeObjectURL(j.url)); jobs = jobs.filter(j => j.status === 'working');
-  $('manifest').querySelectorAll('.row:not(.working)').forEach(r => r.remove()); updateFoot();
+  clearList();
   document.querySelector('.draft-bar')?.remove();
   try { indexedDB.deleteDatabase('lunaverta-draft'); } catch (e) {}
   try { if ('caches' in window) caches.delete('lunaverta-share'); } catch (e) {}
-  if (a.saved) try { ['lunaverta-signatures', 'lunaverta-templates', 'lunaverta-mk-rules'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  if (a.saved) try { ['lunaverta-signatures', 'lunaverta-templates', 'lunaverta-mk-rules', 'lunaverta-recent', 'lunaverta-last', 'lunaverta-last-target'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
   toast(T('clear.done'), true);
 };
-// The search at the top of the front page: the first matches drop down under it, so a visitor
-// who knows what they want can go straight there. Enter opens the first one.
-const top = $('topFind'), hits = $('topHits');
-if (top && find) {
-  const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ß/g, 'ss').replace(/œ/g, 'oe');
-  const items = [...document.querySelectorAll('.tools .tool-grid li')].map(li => ({ a: li.querySelector('a'), words: fold(li.dataset.k || li.textContent).split(/[^a-z0-9]+/).filter(Boolean) }));
-  const show = () => {
-    const q = fold(top.value).split(/[^a-z0-9]+/).filter(Boolean);
-    const found = q.length ? items.filter(it => q.every(w => it.words.some(x => x.startsWith(w)))) : [];
-    hits.innerHTML = q.length ? (found.length ? found.slice(0, 6).map(it => `<li><a href="${it.a.getAttribute('href')}">${it.a.innerHTML}</a></li>`).join('') + (found.length > 6 ? `<li class="more"><a href="#h-tools" data-all="1">${esc(T('tools.allHits', { n: found.length }))}</a></li>` : '') : `<li class="none">${esc(T('tools.none'))}</li>`) : '';
-    hits.hidden = !q.length;
-    top.setAttribute('aria-expanded', String(!hits.hidden));
-  };
-  top.addEventListener('input', show);
-  top.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { const a = hits.querySelector('a:not([data-all])'); if (a) { e.preventDefault(); location.href = a.href; } }
-    if (e.key === 'ArrowDown') { const a = hits.querySelector('a'); if (a) { e.preventDefault(); a.focus(); } }
-    if (e.key === 'Escape' && top.value) { top.value = ''; show(); e.preventDefault(); }
-  });
-  hits.addEventListener('keydown', e => {
-    const links = [...hits.querySelectorAll('a')], i = links.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown' && i < links.length - 1) { e.preventDefault(); links[i + 1].focus(); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? links[i - 1] : top).focus(); }
-    if (e.key === 'Escape') { e.preventDefault(); top.focus(); hits.hidden = true; }
-  });
-  // "All N results": the full list below, filtered by the same words
-  hits.addEventListener('click', e => { if (!e.target.closest('[data-all]')) return; find.value = top.value; find.dispatchEvent(new Event('input')); hits.hidden = true; });
-  document.addEventListener('click', e => { if (!e.target.closest('.top-find')) hits.hidden = true; });
-  top.addEventListener('focus', () => { if (top.value) show(); });
-}
 })();

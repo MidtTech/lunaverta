@@ -10,8 +10,8 @@
     "window-controls-overlay",
     "standalone"
   ],
-  "background_color": "#e9ecf1",
-  "theme_color": "#2f45c9",
+  "background_color": "#1c2263",
+  "theme_color": "#1c2263",
   "lang": "en",
   "categories": [
     "utilities",
@@ -46,7 +46,7 @@
       "sizes": "1600x900",
       "type": "image/webp",
       "form_factor": "wide",
-      "label": "Drop a file and pick a format from the ring"
+      "label": "Convert and edit files without uploading them"
     },
     {
       "src": "icons/screen-wide-redact.webp",
@@ -67,14 +67,14 @@
       "sizes": "720x1280",
       "type": "image/webp",
       "form_factor": "narrow",
-      "label": "Convert and edit files without uploading them"
+      "label": "Works on your phone, with nothing uploaded"
     },
     {
       "src": "icons/screen-phone-ring.webp",
       "sizes": "720x1280",
       "type": "image/webp",
       "form_factor": "narrow",
-      "label": "Pick a format from the ring"
+      "label": "Choose what the file should become"
     },
     {
       "src": "icons/screen-phone-tools.webp",

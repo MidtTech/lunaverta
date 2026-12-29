@@ -1,5 +1,6 @@
 // End-to-end smoke tests: builds nothing, just serves docs/ and drives a real browser.
 // Run with:  npm test        (needs: npm install, then npx playwright install chromium)
+// Another engine:  BROWSER=webkit npm test   or   BROWSER=firefox npm test   (after npx playwright install webkit firefox)
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -7,20 +8,27 @@ import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+const { chromium, webkit, firefox } = require('playwright');
+// BROWSER=webkit npm test  (or firefox) runs the same tests in another browser engine; some need Chromium and fail there
+const engine = { webkit, firefox }[process.env.BROWSER] || chromium;
 const { PDFDocument, StandardFonts, PDFName } = require('pdf-lib');
 const JSZip = require('jszip');
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml', '.txt': 'text/plain', '.vtt': 'text/vtt', '.mp4': 'video/mp4' };
 
+// Safari's engine obeys "upgrade-insecure-requests" on 127.0.0.1 too: over this plain-http test server it would ask for every
+// script and style on https and get none. Chrome and Firefox leave loopback alone. The live site is https, where the line changes
+// nothing, so for WebKit only the test server leaves it out of the pages it hands over.
+const served = (b, f) => engine === webkit && extname(f) === '.html' ? Buffer.from(b.toString('utf8').replace(/;\s*upgrade-insecure-requests/, '')) : b;
+
 // ---------- a tiny static server for docs/ ----------
 const server = createServer(async (req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p.endsWith('/')) p += 'index.html';
   let f = join(ROOT, p);
-  try { if ((await stat(f)).isDirectory()) f = join(f, 'index.html'); const b = await readFile(f); res.writeHead(200, { 'content-type': TYPES[extname(f)] || 'application/octet-stream' }); res.end(b); }
-  catch { res.writeHead(404, { 'content-type': 'text/html' }); res.end(await readFile(join(ROOT, '404.html')).catch(() => 'not found')); }
+  try { if ((await stat(f)).isDirectory()) f = join(f, 'index.html'); const b = served(await readFile(f), f); res.writeHead(200, { 'content-type': TYPES[extname(f)] || 'application/octet-stream' }); res.end(b); }
+  catch { res.writeHead(404, { 'content-type': 'text/html' }); res.end(await readFile(join(ROOT, '404.html')).then(b => served(b, '404.html')).catch(() => 'not found')); }
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}`;
@@ -48,7 +56,7 @@ async function test(name, fn) {
 }
 const assert = (c, msg) => { if (!c) throw new Error(msg); };
 
-const browser = await chromium.launch();
+const browser = await engine.launch();
 async function page(path, opts = {}) {
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: opts.viewport || { width: 1280, height: 900 }, locale: 'en-GB' });
   // skip the first-visit niceties and use plain downloads instead of the Save as window
@@ -206,6 +214,14 @@ async function saveFirst(p) {
   return { name: dl.suggestedFilename(), buf: await readFile(await dl.path()) };
 }
 
+// PDF to Excel: waits for the window with the page and the sheet, does something in it, and saves from it.
+async function saveSheet(p, act) {
+  await p.waitForSelector('.xl[open] .xl-paper canvas', { timeout: 120000 }); if (act) await act();
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('.xl [data-a="save"]')]);
+  return { name: dl.suggestedFilename(), buf: await readFile(await dl.path()) };
+}
+const same = (got, want, what = '') => assert(JSON.stringify(got) === JSON.stringify(want), `${what} ${JSON.stringify(got)} should be ${JSON.stringify(want)}`);
+
 await test('the scripts have no two functions with the same name', async () => {
   for (const f of ['assets/app.js', 'assets/editor.js', 'assets/i18n.js']) {
     const src = await readFile(join(ROOT, f), 'utf8'), seen = new Set();
@@ -357,7 +373,7 @@ await test('the PDF editor is fetched only when needed, and still opens from the
   const p = await page('/'); const got = []; p.on('request', r => { if (/assets\/(editor|pdf-text)(\.min)?\.js/.test(r.url())) got.push(r.url()); });
   await p.waitForTimeout(1500); assert(!got.length, 'editor loaded on the home page: ' + got.join(', '));
   const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); d.addPage([595, 842]).drawText('Hello', { x: 60, y: 780, size: 20, font: f });
-  await p.setInputFiles('#fileInput', file('hello.pdf', Buffer.from(await d.save()))); await p.waitForSelector('#ring.open'); await p.click('.slice[data-t="edit"]');
+  await p.setInputFiles('#fileInput', file('hello.pdf', Buffer.from(await d.save()))); await p.click('#targetRow .tgt:has-text("Edit")');
   await p.waitForSelector('.ed-card', { timeout: 20000 }); assert(got.length === 2, 'editor files fetched: ' + got.length);
   await done(p);
 });
@@ -395,8 +411,7 @@ await test('Excel to PDF lays the sheet out as a table with real text, and PDF t
   await done(p);
   p = await page('/pdf-to-excel/');
   await p.setInputFiles('#fileInput', file('salg.pdf', pdf.buf));
-  await p.click('.opt-dialog [value="ok"]');
-  const xl = await saveFirst(p); assert(xl.name === 'salg.xlsx', 'name ' + xl.name);
+  const xl = await saveSheet(p); assert(xl.name === 'salg.xlsx', 'name ' + xl.name);
   const back = XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true });
   const head = back.findIndex(r => r.includes('Dato')); assert(head >= 0, 'no heading row: ' + JSON.stringify(back.slice(0, 3)));
   const first = back[head + 1]; assert(first[0] === '02.11.2026' && first[1] === 'Ærø Køkken ApS' && first[2] === 1 && first[3] === 100.5, 'first row: ' + JSON.stringify(first));
@@ -423,8 +438,7 @@ await test('PDF to Excel joins wrapped texts, keeps columns across pages, and le
   const run = async mode => {
     const p = await page('/pdf-to-excel/');
     await p.setInputFiles('#fileInput', file('order.pdf', pdf));
-    await p.check(`.opt-dialog input[value="${mode}"]`); await p.click('.opt-dialog [value="ok"]');
-    const xl = await saveFirst(p); await done(p);
+    const xl = await saveSheet(p, async () => { assert(/all pages/.test(await p.innerText('.xl-for')), 'the two pages should share their lines'); await p.check(`.xl input[value="${mode}"]`); }); await done(p);
     return XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true, defval: '', blankrows: false });
   };
   for (const mode of ['auto', 'few']) {
@@ -444,15 +458,82 @@ await test('PDF to Excel reads whole thousands the way the rest of the PDF write
     const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
     rows.forEach(([a, b], i) => { pg.drawText(a, { x: 60, y: 780 - i * 20, size: 11, font: f }); pg.drawText(b, { x: 300, y: 780 - i * 20, size: 11, font: f }); });
     const p = await page('/pdf-to-excel/');
-    await p.setInputFiles('#fileInput', file('n.pdf', Buffer.from(await d.save()))); await p.click('.opt-dialog [value="ok"]');
-    const xl = await saveFirst(p); await done(p);
+    await p.setInputFiles('#fileInput', file('n.pdf', Buffer.from(await d.save())));
+    const xl = await saveSheet(p); await done(p);
     return XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true }).map(r => r[1]);
   };
-  const same = (got, want) => assert(JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got) + ' should be ' + JSON.stringify(want));
   same(await run([['Danish', '12.000'], ['b', '1.250'], ['c', '24,95'], ['d', '1.250,00'], ['e', '1.250.000'], ['f', '120,000'], ['g', '1.234,50-'], ['h', '0450']]), [12000, 1250, 24.95, 1250, 1250000, 120, -1234.5, '0450']);
   same(await run([['English', '12,000'], ['b', '1.250'], ['c', '24.95'], ['d', '1,250.00']]), [12000, 1.25, 24.95, 1250]);
   same(await run([['Kroner only', '12.000 kr.'], ['b', '1.250']]), [12000, 1250]);
   same(await run([['No clue', '12.000'], ['b', '7']]), ['12.000', 7]);
+  same(await run([['Bar code', '5701234567890'], ['b', '1204587']]), ['5701234567890', 1204587]);
+});
+
+await test('PDF to Excel: lines are added, moved, removed and undone, rows joined and separated, and the file is what the window shows', async () => {
+  const XLSX = (await import('xlsx')).default, p = await page('/da/pdf-til-excel/');
+  await p.setInputFiles('#fileInput', join(ROOT, 'samples', 'tilbud.pdf')); await p.waitForSelector('.xl[open] .xl-paper canvas', { timeout: 60000 });
+  const cells = () => p.$$eval('.xl-table tbody tr', rs => rs.map(r => [...r.querySelectorAll('td')].map(c => c.textContent)));
+  const row = async text => (await cells()).find(r => r.some(c => c.startsWith(text)));
+  const five = ['101-204', 'Konstruktionslægte 45 x 95 mm', '24 stk', '89,00', '2.136,00'];
+  same(await row('101-204'), five, 'to begin with');
+  same((await cells()).find(r => r.includes('9.373,75')), ['', '', '', 'TOTAL INKL. MOMS', '9.373,75'], 'the total');
+  const box = await p.locator('.xl-paper').boundingBox();
+  await p.mouse.click(box.x + box.width * .593, box.y + 300); // between "24" and "stk"
+  same(await row('101-204'), ['101-204', 'Konstruktionslægte 45 x 95 mm', '24', 'stk', '89,00', '2.136,00'], 'a line added');
+  await p.click('[data-a="undo"]'); same(await row('101-204'), five, 'undone');
+  await p.focus('.xl-line'); await p.keyboard.press('Delete');
+  same(await row('101-204'), ['101-204 Konstruktionslægte 45 x 95 mm', '24 stk', '89,00', '2.136,00'], 'a line removed');
+  await p.keyboard.press('Control+z'); same(await row('101-204'), five, 'undone with the keyboard');
+  const l = await p.locator('.xl-line').first().boundingBox(), x = l.x + l.width / 2;
+  await p.mouse.move(x, box.y + 200); await p.mouse.down(); await p.mouse.move(x + 60, box.y + 200, { steps: 4 }); await p.mouse.move(box.x + box.width * .378, box.y + 200, { steps: 4 }); await p.mouse.up();
+  same(await row('101-204'), ['101-204 Konstruktionslægte', '45 x 95 mm', '24 stk', '89,00', '2.136,00'], 'a line moved');
+  await p.click('[data-a="undo"]');
+  const n = (await cells()).length, i = (await cells()).findIndex(r => r.includes('E-mail: martin@eksempel.invalid'));
+  await p.hover(`tr[data-r="${i}"]`); await p.click(`tr[data-r="${i}"] [data-row="up"]`);
+  same([(await cells()).length, (await cells())[i - 1][0]], [n - 1, 'Demovej 12, 8000 Aarhus C E-mail: martin@eksempel.invalid'], 'rows joined');
+  await p.click(`tr[data-r="${i - 1}"] [data-row="own"]`); same((await cells()).length, n, 'rows separated');
+  await p.click(`tr[data-r="${i}"] [data-row="up"]`);
+  const shown = await cells(), xl = await saveSheet(p);
+  const ws = XLSX.read(xl.buf, { cellNF: true }).Sheets.PDF, saved = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false });
+  same(saved.map(r => r.map(v => (typeof v === 'number' ? '#' : v))), shown.map(r => r.map(v => (/^-?[\d.]+,\d\d$/.test(v) ? '#' : v))), 'the file');
+  const amount = Object.values(ws).find(c => c && c.v === 2136); assert(amount && amount.z === '#,##0.00', 'the amount should be shown with two decimals: ' + JSON.stringify(amount));
+  await p.waitForSelector('.xl', { state: 'detached' });
+  // the window opens again with the changes
+  await p.click('.row.done .adjust'); await p.waitForSelector('.xl[open] .xl-table tbody tr'); same((await cells()).length, n - 1, 'opened again');
+  await p.click('[data-a="close"]');
+  await done(p);
+});
+
+await test('several PDFs to Excel are asked about once, and each can be adjusted afterwards', async () => {
+  const p = await page('/pdf-to-excel/');
+  await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
+  await p.click('.opt-dialog [value="ok"]');
+  await p.waitForFunction(() => document.querySelectorAll('.row.done .adjust').length === 2, null, { timeout: 30000 });
+  assert(!(await p.$('.xl')), 'the window should not open by itself');
+  await p.locator('.row.done .adjust').first().click(); await p.waitForSelector('.xl[open] .xl-paper canvas'); await p.keyboard.press('Escape'); await p.waitForSelector('.xl', { state: 'detached' });
+  await done(p);
+});
+
+await test('PDF to Excel reads a scanned table that lies a little crooked', async () => {
+  const XLSX = (await import('xlsx')).default, s = await browser.newPage({ viewport: { width: 1240, height: 700 } });
+  const rows = [['Varenr.', 'Beskrivelse', 'Antal', 'Beløb'], ['A-204', 'Konstruktionslægte 45 x 95 mm', '24', '2.136,00'], ['B-118', 'Gipsplade 13 mm', '10', '1.895,50'], ['C-410', 'Montageskruer', '4', '676,00'], ['D-077', 'Isolering 95 mm', '8', '12.000,00']];
+  await s.setContent(`<body style="margin:0;background:#fff"><table style="font:26px Arial;margin:70px;width:1080px;transform:rotate(.8deg)">${rows.map(r => `<tr>${r.map((c, i) => `<td style="padding:12px 8px;text-align:${i > 1 ? 'right' : 'left'}">${c}</td>`).join('')}</tr>`).join('')}</table></body>`);
+  const png = await s.screenshot(); await s.close();
+  const d = await PDFDocument.create(), pg = d.addPage([595, 336]); pg.drawImage(await d.embedPng(png), { x: 0, y: 0, width: 595, height: 336 });
+  const p = await page('/da/pdf-til-excel/'); await p.setInputFiles('#fileInput', file('scan.pdf', Buffer.from(await d.save())));
+  const xl = await saveSheet(p), got = XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true });
+  same(got, [rows[0], ['A-204', 'Konstruktionslægte 45 x 95 mm', 24, 2136], ['B-118', 'Gipsplade 13 mm', 10, 1895.5], ['C-410', 'Montageskruer', 4, 676], ['D-077', 'Isolering 95 mm', 8, 12000]]);
+  assert(/OCR/.test(await p.innerText('.row.done')), 'the result should say that it was read with OCR');
+  await done(p);
+});
+
+await test('a browser too old for the PDF reader gets a clear message', async () => {
+  const p = await page('/pdf-to-text/');
+  await p.route('**/vendor/pdfjs.min.js*', r => r.fulfill({ contentType: 'text/javascript', body: 'class A { static { ' })); // unreadable code, as it is to an old browser
+  await p.setInputFiles('#fileInput', file('a.pdf', OLD));
+  await p.waitForSelector('.row.err .msg', { timeout: 20000 });
+  const msg = await p.innerText('.row.err .msg'); assert(/newer browser/.test(msg), 'message: ' + msg);
+  await p.context().close(); // the unreadable code is an error on the page by design, so not done(p)
 });
 
 await test('a JPEG 2000 picture in a PDF is drawn (scanners use it)', async () => {
@@ -629,9 +710,9 @@ await test('the tool search finds tools by other words, and "Show all" opens lon
 await test('a finished PDF shows a page preview and can go straight on to the next tool', async () => {
   const p = await page('/merge-pdf/');
   await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
-  await p.click('#targetRow .tgt.preset');
+  await p.click('.tgt.preset');
   const row = p.locator('.row.done').first(); await row.waitFor({ timeout: 60000 });
-  await p.waitForSelector('.row.done .thumb img.page', { timeout: 20000 });
+  await p.waitForSelector('.row.done img.pic.page', { timeout: 20000 });
   assert(/4/.test(await row.locator('.meta').innerText()), 'no page count: ' + await row.locator('.meta').innerText());
   await row.locator('[data-next="shrink"]').click();
   await p.waitForFunction(() => document.querySelectorAll('.row.done').length >= 2, null, { timeout: 60000 });
@@ -653,6 +734,33 @@ await test('unsaved work in the editor survives a reload and can be discarded', 
   await p.click('#edCancel'); await p.click('#edDiscard');
   await p.waitForTimeout(300); await p.reload(); await p.waitForTimeout(800);
   assert(!(await p.$('.draft-bar')), 'draft still offered after discarding');
+  await done(p);
+});
+
+await test('unsaved work is kept as plain bytes (Safari\'s private windows refuse files), and a copy kept by an earlier version still opens', async () => {
+  const p = await page('/edit-pdf/');
+  await p.setInputFiles('#fileInput', file('agreement.pdf', OLD));
+  await p.waitForSelector('#edReverse', { timeout: 30000 });
+  await p.click('#edReverse');
+  await p.waitForTimeout(1600);
+  // what is kept, and (outside WebKit, which runs here like a private window) put it back the way the earlier version kept it: as File objects
+  const kept = await p.evaluate(old => new Promise(ok => {
+    const r = indexedDB.open('lunaverta-draft', 1);
+    r.onsuccess = () => {
+      const db = r.result, tx = db.transaction('d', 'readwrite'), st = tx.objectStore('d'), g = st.get('files'); let kind = 'nothing';
+      g.onsuccess = () => { const v = g.result; kind = !v ? 'nothing' : v[0] instanceof Blob ? 'file' : v[0].buf instanceof ArrayBuffer && v[0].name ? 'bytes of ' + v[0].name : 'other'; if (v && old) st.put(v.map(f => new File([f.buf], f.name, { type: f.type })), 'files'); };
+      tx.oncomplete = () => { db.close(); ok(kind); }; tx.onerror = tx.onabort = () => { db.close(); ok('failed'); };
+    };
+    r.onerror = () => ok('no database');
+  }), engine !== webkit);
+  assert(kept === 'bytes of agreement.pdf', 'kept as: ' + kept);
+  await p.reload();
+  await p.waitForSelector('.draft-bar', { timeout: 10000 });
+  await p.click('.draft-bar [data-d="go"]');
+  await p.waitForSelector('#edReverse', { timeout: 30000 });
+  await p.waitForFunction(() => !document.querySelector('#edUndo')?.disabled, null, { timeout: 5000 });
+  assert(await p.locator('.ed-thumb').count() === 2, 'the two pages did not come back');
+  await p.click('#edCancel'); await p.click('#edDiscard');
   await done(p);
 });
 
@@ -696,12 +804,9 @@ await test('results say how much smaller they got, and a locked PDF offers Unloc
   p.errors = []; await done(p);
 });
 
-await test('the search at the top finds a tool, and "Clear everything" empties the page', async () => {
+await test('Enter in the tool search opens the tool, and "Clear everything" empties the page', async () => {
   let p = await page('/da/');
-  await p.fill('#topFind', 'underskrift');
-  await p.waitForSelector('#topHits a');
-  assert(/Underskriv PDF/.test(await p.innerText('#topHits')), 'top search: ' + await p.innerText('#topHits'));
-  await p.press('#topFind', 'Enter'); await p.waitForURL(/underskriv/);
+  await p.fill('#toolFind', 'underskrift'); await p.press('#toolFind', 'Enter'); await p.waitForURL(/underskriv/);
   await done(p);
   p = await page('/compress-pdf/');
   await p.setInputFiles('#fileInput', file('a.pdf', OLD)); await p.waitForSelector('.row.done');
@@ -1030,6 +1135,192 @@ await test('"Open with LunaVerta" in a Danish browser keeps the PDF (no jump to 
   p = await launch(false);
   await p.waitForURL(/\/da\/$/, { timeout: 5000 });
   await done(p);
+});
+
+// ---------- the front page and the working screen ----------
+await test('Premium says it is coming soon, and nothing more, in every language', async () => {
+  const SOON = { '/': 'Coming soon', '/da/': 'Kommer snart', '/sv/': 'Kommer snart', '/no/': 'Kommer snart', '/de/': 'Kommt bald', '/es/': null, '/fr/': null };
+  for (const [path, text] of Object.entries(SOON)) {
+    const p = await page(path);
+    assert(!(await p.isVisible('.soon p')), 'note shown before the click on ' + path);
+    await p.click('.soon summary');
+    const said = (await p.innerText('.soon p')).trim();
+    assert(said && said.length < 25 && (!text || said === text), `${path} says "${said}"`);
+    assert(!(await p.$('.soon a, .soon button')) && new URL(p.url()).pathname === path, 'Premium leads somewhere on ' + path);
+    await p.keyboard.press('Escape'); assert(!(await p.isVisible('.soon p')), 'Escape does not close the note');
+    await done(p);
+  }
+});
+
+await test('the quote on the front page shows what each choice does', async () => {
+  const p = await page('/da/');
+  const total = () => p.innerText('.q-total dd');
+  assert(/10\.123,65/.test(await total()), 'with 8 %: ' + await total());
+  await p.click('.demo-acts label:has(input[value="price"])');
+  assert(!/\d/.test(await p.evaluate(() => [...document.querySelectorAll('.q .am i')].filter(e => getComputedStyle(e).visibility !== 'hidden').map(e => e.textContent).join(''))), 'prices still shown');
+  await p.click('.demo-acts label:has(input[value="xls"])');
+  assert(await p.isVisible('.q-xls') && !(await p.isVisible('.q')), 'no sheet');
+  await done(p);
+});
+
+await test('the working screen: files open it, the side menu changes the tool in place, and clearing the list brings the page back', async () => {
+  const p = await page('/da/');
+  await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
+  await p.waitForSelector('html.working #work');
+  assert(!(await p.isVisible('.hero')) && await p.isVisible('#options') && await p.isVisible('#toolFind'), 'page and working screen are mixed up');
+  await p.fill('#toolFind', 'saml pdf'); await p.press('#toolFind', 'Enter');
+  await p.waitForSelector('#targetMain .tgt.preset');
+  assert(/Saml/.test(await p.innerText('#targetMain')) && new URL(p.url()).pathname === '/da/', 'the tool was not changed in place: ' + await p.innerText('#targetMain'));
+  await p.click('#targetMain .tgt'); await p.waitForSelector('.row.done', { timeout: 60000 });
+  await p.waitForFunction(() => /4 sider/.test(document.querySelector('.row.done .meta').innerText), null, { timeout: 20000 });
+  await p.click('#clearOut');
+  assert(await p.isVisible('.hero') && !(await p.isVisible('#work')), 'the page did not come back');
+  await done(p);
+});
+
+await test('only the settings that matter are shown, and a picture can be made again with new ones', async () => {
+  const p = await page('/png-to-jpg/');
+  const png = await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 900; c.height = 600; const x = c.getContext('2d'); for (let i = 0; i < 900; i += 6) { x.fillStyle = `hsl(${i} 70% ${30 + i % 40}%)`; x.fillRect(i, 0, 6, 600); } return c.toDataURL('image/png').split(',')[1]; });
+  await p.setInputFiles('#fileInput', { name: 'big.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await p.waitForSelector('.row.done');
+  const shown = await p.evaluate(() => [...document.querySelectorAll('#options [data-opt]')].filter(o => o.offsetParent).map(o => o.dataset.opt));
+  assert(shown.join() === 'quality,size', 'settings shown: ' + shown);
+  await p.selectOption('#optSize', '512'); await p.click('#optAgain');
+  await p.waitForFunction(() => document.querySelectorAll('.row.done').length === 1);
+  const again = await saveFirst(p), w = await p.evaluate(async b => (await createImageBitmap(new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))]))).width, again.buf.toString('base64'));
+  assert(w === 512, 'width after new settings: ' + w);
+  await done(p);
+});
+
+await test('a file dropped on the front page opens the ring where it was dropped', async () => {
+  const p = await page('/');
+  await p.evaluate(b64 => {
+    const f = new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'a.pdf', { type: 'application/pdf' }), dt = new DataTransfer(); dt.items.add(f);
+    for (const t of ['dragenter', 'dragover', 'drop']) document.querySelector('.hero').dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: 600, clientY: 420 }));
+  }, OLD.toString('base64'));
+  await p.waitForSelector('#ring.open'); await p.click('.slice[data-t="png"]');
+  await p.waitForSelector('.row.done'); await done(p);
+});
+
+await test('watermark and page numbers: what you came for is ticked, and is in the saved PDF', async () => {
+  const p = await page('/da/tilfoej-sidetal-til-pdf/');
+  await p.setInputFiles('#fileInput', file('a.pdf', OLD));
+  await p.waitForSelector('.sig-dialog[open]'); assert(await p.isChecked('input[name="non"]'), 'page numbers are not ticked');
+  await p.selectOption('select[name="nfmt"]', 'slash'); await p.click('#stOk'); await p.click('#edSave');
+  const out = await saveFirst(p);
+  const text = await p.evaluate(async b => { await window.LVApp.lib('pdfjs'); const d = await window.LVApp.pdfjsDoc(new File([Uint8Array.from(atob(b), c => c.charCodeAt(0))], 'x.pdf')); return (await (await d.getPage(2)).getTextContent()).items.map(i => i.str).join(' '); }, out.buf.toString('base64'));
+  assert(/2 \/ 2/.test(text), 'page 2 says: ' + text);
+  await done(p);
+});
+
+await test('after one visit LunaVerta works with the server switched off', async () => {
+  const s2 = createServer(async (req, res) => { // a server of its own, so it can be closed
+    let q = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (q.endsWith('/')) q += 'index.html';
+    try { const b = served(await readFile(join(ROOT, q)), q); res.writeHead(200, { 'content-type': TYPES[extname(q)] || 'application/octet-stream' }); res.end(b); } catch { res.writeHead(404); res.end(); }
+  });
+  await new Promise(r => s2.listen(0, '127.0.0.1', r));
+  const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 }, locale: 'da-DK' });
+  await ctx.addInitScript(() => { try { localStorage.setItem('lunaverta-ask-where', '0'); localStorage.setItem('lunaverta-welcome', '1'); localStorage.setItem('lunaverta-prep-seen', '1'); localStorage.setItem('lunaverta-tour', '1'); } catch (e) {} });
+  const p = await ctx.newPage(); p.errors = []; p.on('pageerror', e => p.errors.push(e.message));
+  await p.goto(`http://127.0.0.1:${s2.address().port}/da/`);
+  await p.evaluate(async () => { const r = await navigator.serviceWorker.ready; if (r.active.state !== 'activated') await new Promise(ok => r.active.addEventListener('statechange', () => r.active.state === 'activated' && ok())); });
+  await p.reload(); await p.evaluate(() => document.fonts.ready);
+  s2.closeAllConnections(); await new Promise(r => s2.close(r));
+  await p.reload();
+  assert(/uploade/.test(await p.innerText('h1')), 'the page did not open offline');
+  assert(await p.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px "Albert Sans"') && getComputedStyle(document.querySelector('.hero')).backgroundColor === 'rgb(28, 34, 99)'; }), 'no font or styles offline');
+  const png = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 40; c.getContext('2d').fillRect(0, 0, 20, 20); return c.toDataURL('image/png').split(',')[1]; });
+  await p.setInputFiles('#fileInput', { name: 'x.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await p.click('#targetRow .tgt:has-text("JPG")'); await p.waitForSelector('.row.done');
+  const errs = p.errors; await ctx.close(); assert(!errs.length, 'page errors: ' + errs.join(' | '));
+});
+
+await test('the menu on a phone opens and closes, and holds the languages', async () => {
+  const p = await page('/da/', { viewport: { width: 390, height: 844 } });
+  assert(!(await p.isVisible('#topNav')), 'menu open from the start');
+  await p.click('.menu-btn'); assert(await p.isVisible('#topNav a >> nth=0'), 'menu did not open');
+  await p.click('.lang-menu summary'); await p.click('.lang-menu a[lang="sv"]'); await p.waitForURL(/\/sv\//);
+  await done(p);
+});
+
+// ---------- found in the full check of December 2026: each of these went wrong once ----------
+const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
+const pdfItems = async (buf, n = 1) => { const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'), d = await pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0 }).promise; return (await (await d.getPage(n)).getTextContent()).items; };
+await test('a PDF that opens without a password but is locked against printing is unlocked without asking for one', async () => {
+  const p = await page('/unlock-pdf/'); await p.setInputFiles('#fileInput', join(FIX, 'restricted.pdf'));
+  const out = await saveFirst(p); assert(!(await p.$('dialog[open]')), 'asked for a password that does not exist');
+  assert(!(await PDFDocument.load(out.buf)).isEncrypted, 'still locked'); await done(p);
+});
+
+await test('a CSV saved by Excel on Windows keeps its letters and its numbers (æ ø å, 1.234,50)', async () => {
+  const csv = Buffer.from('Navn;By;Beløb\r\nSøren Ærø;Århus;1.234,50\r\n', 'latin1');
+  let p = await page('/da/csv-til-excel/'); await p.setInputFiles('#fileInput', { name: 'dansk.csv', mimeType: 'text/csv', buffer: csv });
+  const XL = require('xlsx'), ws = XL.read((await saveFirst(p)).buf).Sheets.Sheet1; same([ws.A2.v, ws.B2.v, ws.C2.v, ws.C1.v], ['Søren Ærø', 'Århus', 1234.5, 'Beløb']); await done(p);
+  p = await page('/da/excel-til-pdf/'); await p.setInputFiles('#fileInput', { name: 'dansk.csv', mimeType: 'text/csv', buffer: csv });
+  const t = (await pdfItems((await saveFirst(p)).buf)).map(i => i.str).join(' '); assert(/1\.234,50/.test(t) && /Søren Ærø/.test(t), 'PDF says: ' + t); await done(p);
+});
+
+await test('Excel to JSON writes a date as the day it is, and Word to Markdown keeps the title and the table', async () => {
+  const XL = require('xlsx'), ws = XL.utils.aoa_to_sheet([['Dag', 'Antal'], [new Date(2026, 9, 1), 3]], { cellDates: true }), wb = XL.utils.book_new(); XL.utils.book_append_sheet(wb, ws, 'A');
+  let p = await page('/'); await p.setInputFiles('#fileInput', { name: 'd.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XL.write(wb, { type: 'buffer', bookType: 'xlsx' }) });
+  await p.click('#targetRow .tgt:text-is("JSON")'); const j = JSON.parse((await saveFirst(p)).buf.toString()); assert(j[0].Dag === '2026-10-01', 'date: ' + j[0].Dag); await done(p);
+  p = await page('/'); await p.setInputFiles('#fileInput', { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Title</h1><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table><script>document.title="x"</script>') });
+  await p.click('#targetRow .tgt:text-is("MD")'); const md = (await saveFirst(p)).buf.toString(); assert(/^# Title/m.test(md) && /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|/.test(md) && !/document/.test(md), 'markdown: ' + md); await done(p);
+});
+
+await test('a flattened form is a clean file, and edited details leave no old copy behind', async () => {
+  let p = await page('/flatten-pdf/'); await p.setInputFiles('#fileInput', join(FIX, 'form.pdf'));
+  let d = await PDFDocument.load((await saveFirst(p)).buf); assert(!d.catalog.has(PDFName.of('AcroForm')) && !d.getPage(0).node.has(PDFName.of('Annots')), 'fields or pointers to them are left'); await done(p);
+  const src = await PDFDocument.create(); src.addPage([300, 300]); src.setTitle('Old secret title'); src.setAuthor('Old Author');
+  const xmp = src.context.register(src.context.flateStream('<x:xmpmeta xmlns:x="adobe:ns:meta/"><dc:title>Old secret title</dc:title></x:xmpmeta>', { Type: 'Metadata', Subtype: 'XML' })); src.catalog.set(PDFName.of('Metadata'), xmp);
+  p = await page('/edit-pdf-metadata/'); await p.setInputFiles('#fileInput', file('m.pdf', Buffer.from(await src.save({ useObjectStreams: false }))));
+  await p.waitForSelector('dialog[open]'); await p.fill('dialog input[name="title"]', 'New title'); await p.fill('dialog input[name="keywords"]', 'wood, nails'); await p.click('dialog[open] [value="ok"]');
+  const out = (await saveFirst(p)).buf; d = await PDFDocument.load(out, { updateMetadata: false });
+  assert(d.getTitle() === 'New title' && d.getKeywords() === 'wood, nails', `title "${d.getTitle()}", keywords "${d.getKeywords()}"`);
+  assert(!d.catalog.has(PDFName.of('Metadata')) && !out.includes('Old Author'), 'the old details are still in the file'); await done(p);
+});
+
+await test('on a turned page, header, page number, added text and a signature all read the right way up', async () => {
+  const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); for (const r of [0, 90]) { const pg = d.addPage([595, 842]); pg.drawText('Body', { x: 60, y: 700, size: 14, font: f }); pg.setRotation({ type: 'degrees', angle: r }); }
+  const turned = Buffer.from(await d.save());
+  // the angle a text is written at, and where it lands on the page as shown (y from the top, as a share of the height)
+  const where = async (buf, word) => { const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'), doc = await pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0 }).promise, pg = await doc.getPage(2), vp = pg.getViewport({ scale: 1 }), it = (await pg.getTextContent()).items.find(i => i.str.includes(word)); if (!it) return null; const [a, b, , , e, g] = pdfjs.Util.transform(vp.transform, it.transform); return { upright: Math.abs(b) < .01 && a > 0, y: g / vp.height, x: e / vp.width }; };
+  let p = await page('/add-header-footer-to-pdf/'); await p.setInputFiles('#fileInput', file('t.pdf', turned)); await p.waitForSelector('dialog[open]'); await p.fill('dialog input[name="header"]', 'HEADTEXT'); await p.click('dialog[open] [value="ok"]');
+  let w = await where((await saveFirst(p)).buf, 'HEADTEXT'); assert(w && w.upright && w.y < .08, 'header on the turned page: ' + JSON.stringify(w)); await done(p);
+  p = await page('/da/tilfoej-sidetal-til-pdf/'); await p.setInputFiles('#fileInput', file('t.pdf', turned)); await p.waitForSelector('.sig-dialog[open]'); await p.selectOption('select[name="nfmt"]', 'pageof'); await p.click('#stOk');
+  // text with two lines and a signature on the turned page
+  const L = p.locator('.ed-stage-wrap .ed-layer').nth(1); await L.scrollIntoViewIfNeeded(); let lb = await L.boundingBox();
+  await p.click('#edAddText'); await p.mouse.click(lb.x + lb.width * .2, lb.y + lb.height * .4); await p.locator('.ed-text textarea').last().fill('Line one\nLine two');
+  await p.click('#edSign'); const pad = p.locator('.sig-pad'); await pad.waitFor(); const b = await pad.boundingBox(); await p.mouse.move(b.x + 40, b.y + 110); await p.mouse.down(); for (let i = 1; i <= 24; i++) await p.mouse.move(b.x + 40 + i * 14, b.y + 110 - Math.sin(i / 2) * 18); await p.mouse.up(); await p.click('.sig-dialog button[type="submit"]');
+  await L.scrollIntoViewIfNeeded(); lb = await L.boundingBox(); await p.mouse.click(lb.x + lb.width * .6, lb.y + lb.height * .75); await p.waitForSelector('.ed-img');
+  const box = await p.locator('.ed-img').last().boundingBox(); assert(box.width > box.height * 1.5, `the signature is shown ${Math.round(box.width)} × ${Math.round(box.height)} on the turned page`);
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]), out = await readFile(await dl.path());
+  w = await where(out, 'Side 2 af 2'); assert(w && w.upright && w.y > .92, 'page number on the turned page: ' + JSON.stringify(w));
+  const one = await where(out, 'Line one'), two = await where(out, 'Line two'); assert(one && two && one.upright && two.y > one.y && !(await where(out, '?')), 'added text: ' + JSON.stringify([one, two]));
+  // the signature as it is drawn: wider than tall on the page as shown
+  const ink = await p.evaluate(async b64 => { const d = await window.LVApp.pdfjsDoc(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'x.pdf')), pg = await d.getPage(2), vp = pg.getViewport({ scale: 1 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: x, viewport: vp }).promise; const px = x.getImageData(0, 0, c.width, c.height).data; let x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0; for (let yy = Math.round(c.height * .55); yy < c.height * .9; yy++) for (let xx = 0; xx < c.width; xx++) { const k = (yy * c.width + xx) * 4; if (px[k + 2] > px[k] + 40) { x0 = Math.min(x0, xx); x1 = Math.max(x1, xx); y0 = Math.min(y0, yy); y1 = Math.max(y1, yy); } } return [x1 - x0, y1 - y0]; }, out.toString('base64'));
+  assert(ink[0] > ink[1] * 1.5, 'the saved signature lies on its side: ' + ink); await done(p);
+});
+
+await test('a corrected line in a letter stays at the left margin, and text typed with a backslash makes a working Wi-Fi code', async () => {
+  const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
+  ['This first line of the letter runs all the way from the left margin to the right one, as most do.', 'So does the second line of the same paragraph, which is just as long as the first one was here.', 'And the third line of the paragraph is again a full line of text between the same two margins.'].forEach((t, i) => pg.drawText(t, { x: 72, y: 700 - i * 16, size: 10.6, font: f }));
+  let p = await page('/edit-pdf/'); await p.setInputFiles('#fileInput', file('letter.pdf', Buffer.from(await d.save()))); await p.waitForSelector('.ed-thumb img'); await p.click('.ed-thumb'); await p.waitForSelector('#edEditText'); await p.waitForTimeout(600);
+  await p.click('#edEditText'); await p.waitForSelector('.ed-run'); await p.locator('.ed-run').nth(1).click(); await p.locator('.ed-edit').fill('Short now.'); await p.keyboard.press('Enter');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]), it = (await pdfItems(await readFile(await dl.path()))).find(i => i.str.includes('Short now'));
+  assert(it && Math.abs(it.transform[4] - 72) < 1.5, 'the short line starts at x = ' + (it && it.transform[4])); await done(p);
+  p = await page('/qr-code-generator/'); await p.waitForSelector('#qrText'); await p.click('label:has(input[value="wifi"])'); await p.fill('#qrSsid', 'Net'); await p.fill('#qrPass', 'a\\b;c');
+  const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('#qrSvg')]); const n = (await readFile(await dl2.path())).toString().match(/viewBox="0 0 (\d+)/)[1];
+  const plain = await page('/qr-code-generator/'); await plain.waitForSelector('#qrText'); await plain.fill('#qrText', 'WIFI:T:WPA;S:Net;P:a\\\\b\\;c;;'); const [dl3] = await Promise.all([plain.waitForEvent('download'), plain.click('#qrSvg')]);
+  assert((await readFile(await dl2.path())).toString() === (await readFile(await dl3.path())).toString(), 'the Wi-Fi code does not hold P:a\\\\b\\;c (size ' + n + ')'); await done(plain); await done(p);
+});
+
+await test('a scanned PDF says why nothing was found, and the reader offers Fill in for a form made by another program', async () => {
+  const img = await photo(600, 800), d = await PDFDocument.create(), im = await d.embedJpg(img); d.addPage([600, 800]).drawImage(im, { x: 0, y: 0, width: 600, height: 800 });
+  let p = await page('/redact-pdf/'); await p.setInputFiles('#fileInput', file('scan.pdf', Buffer.from(await d.save()))); await p.waitForSelector('#edFindPanel');
+  await p.waitForFunction(() => /scan/i.test(document.querySelector('#edFindStatus').textContent), null, { timeout: 30000 }); await done(p);
+  p = await page('/'); await p.evaluate(async b64 => { (await window.LVLoadViewer()).open(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'form.pdf', { type: 'application/pdf' }), { name: 'form.pdf', kind: 'file' }); }, (await readFile(join(FIX, 'form.pdf'))).toString('base64'));
+  await p.waitForSelector('#vwFill', { timeout: 30000 }); await done(p);
 });
 
 await test('the home page works on a phone', async () => {

@@ -74,20 +74,7 @@ export default {
    ]
   ]
  },
- "groups": {
-  "pdf": "PDF",
-  "image": "Images",
-  "data": "Documents et données",
-  "media": "Vidéo et audio"
- },
- "popular": {
-  "edit-pdf": "Corriger le texte directement",
-  "redact-pdf": "Supprimer du texte pour de bon",
-  "merge-pdf": "Fusionner plusieurs fichiers",
-  "compress-pdf": "Fichier plus léger pour l'e-mail",
-  "heic-to-jpg": "Photos d'iPhone",
-  "pdf-to-jpg": "Chaque page en image"
- },
+ groups: { edit: 'Modifier et remplir', join: 'Fusionner, diviser et compresser', safe: 'Supprimer et protéger', docs: 'Convertir des documents', media: 'Images, vidéo et audio' },
  "tools": {
   "heic-to-jpg": {
    "slug": "heic-en-jpg",
@@ -747,7 +734,7 @@ export default {
    "lead": "Récupérez dans Excel les tableaux des factures, relevés et rapports. Les lignes et colonnes sont reconstruites à partir de la page, et les montants deviennent des nombres que vous pouvez additionner. Rien n'est envoyé.",
    "steps": [
     "Choisissez un PDF ou déposez-le sur la page.",
-    "LunaVerta lit le texte de chaque page et reconstruit les lignes et colonnes.",
+    "Regardez la page et la feuille côte à côte. Déplacez un trait si une colonne doit être coupée ailleurs.",
     "Enregistrez le fichier .xlsx et ouvrez-le dans Excel, Numbers, LibreOffice ou Google Sheets."
    ],
    "faq": [
@@ -756,8 +743,12 @@ export default {
      "Oui. Des montants comme 1 234,50 ou 1,234.50 deviennent des nombres, que vous pouvez additionner et trier."
     ],
     [
+     "Puis-je choisir moi-même les colonnes et les lignes ?",
+     "Oui. Faites glisser les traits entre les colonnes, ajoutez-en ou supprimez-en, et réunissez les lignes qui vont ensemble. La feuille change au fur et à mesure."
+    ],
+    [
      "Est-ce que ça marche avec les scans ?",
-     "Un scan est une image sans texte. Passez d'abord par OCR : rendre un PDF recherchable, puis convertissez le résultat."
+     "Oui. Le texte est lu par OCR sur votre propre appareil, et les cellules difficiles à lire sont signalées. Comparez les chiffres avec le PDF avant de les utiliser."
     ]
    ]
   },
