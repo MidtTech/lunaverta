@@ -1,0 +1,20 @@
+# GitHub looks for new versions of the libraries and opens a pull request for each update.
+# The tests run on it (workflows/pages.yml); merging it publishes the site with the new version.
+# SheetJS (xlsx) no longer publishes on npm, so it isn't covered: see https://docs.sheetjs.com
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Copenhagen
+    open-pull-requests-limit: 5
+    groups:
+      small-updates:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

@@ -438,6 +438,23 @@ await test('PDF to Excel joins wrapped texts, keeps columns across pages, and le
   assert(many.length === 17 && many.some(r => r.includes('Screws') && r.includes('TX25')), 'many: ' + JSON.stringify(many));
 });
 
+await test('PDF to Excel reads whole thousands the way the rest of the PDF writes amounts', async () => {
+  const XLSX = (await import('xlsx')).default;
+  const run = async rows => {
+    const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
+    rows.forEach(([a, b], i) => { pg.drawText(a, { x: 60, y: 780 - i * 20, size: 11, font: f }); pg.drawText(b, { x: 300, y: 780 - i * 20, size: 11, font: f }); });
+    const p = await page('/pdf-to-excel/');
+    await p.setInputFiles('#fileInput', file('n.pdf', Buffer.from(await d.save()))); await p.click('.opt-dialog [value="ok"]');
+    const xl = await saveFirst(p); await done(p);
+    return XLSX.utils.sheet_to_json(XLSX.read(xl.buf).Sheets.PDF, { header: 1, raw: true }).map(r => r[1]);
+  };
+  const same = (got, want) => assert(JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got) + ' should be ' + JSON.stringify(want));
+  same(await run([['Danish', '12.000'], ['b', '1.250'], ['c', '24,95'], ['d', '1.250,00'], ['e', '1.250.000'], ['f', '120,000'], ['g', '1.234,50-'], ['h', '0450']]), [12000, 1250, 24.95, 1250, 1250000, 120, -1234.5, '0450']);
+  same(await run([['English', '12,000'], ['b', '1.250'], ['c', '24.95'], ['d', '1,250.00']]), [12000, 1.25, 24.95, 1250]);
+  same(await run([['Kroner only', '12.000 kr.'], ['b', '1.250']]), [12000, 1250]);
+  same(await run([['No clue', '12.000'], ['b', '7']]), ['12.000', 7]);
+});
+
 await test('recipes: photos become one PDF, and documents of mixed kinds become one PDF in order', async () => {
   const p = await page('/');
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-recipe="photos-pdf"]')]);

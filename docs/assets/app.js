@@ -987,15 +987,41 @@ async function sheetsToPDF(wb, title) {
 // Reads the text on each page and rebuilds the table: words on the same line form a row, and the
 // gaps that run down the page split it into columns (so right-aligned amounts land in the right column).
 // Amounts written as numbers (1.234,50 or 1,234.50) become real numbers that Excel can add up.
-function toNumber(v) {
-  const t = v.trim().replace(/\s?(kr\.?|DKK|EUR|SEK|NOK|USD|€|\$|£)$/i, '').replace(/^(kr\.?|DKK|EUR|€|\$|£)\s?/i, '').trim();
-  if (!/^[-+]?(\d{1,3}([.,  ]\d{3})+|\d+)([.,]\d+)?$/.test(t) || /^0\d/.test(t)) return v;
+// 12.000 is twelve thousand in Danish and twelve in English, so the PDF's other amounts decide (numberStyle).
+// If nothing tells, such an amount stays as text rather than becoming a wrong number.
+const CURRENCY = /\s?(kr\.?|,-|DKK|EUR|SEK|NOK|USD|€|\$|£)$/i, CURRENCY_FIRST = /^(kr\.?|DKK|SEK|NOK|EUR|USD|€|\$|£)\s?/i;
+const PLAIN_NUMBER = /^[-+]?(\d{1,3}([.,  ]\d{3})+|\d+)([.,]\d+)?$/;
+const bareNumber = v => { const t = v.trim().replace(CURRENCY, '').replace(CURRENCY_FIRST, '').trim(); return /^\d.*\d-$/.test(t) ? '-' + t.slice(0, -1) : t; }; // 1.234,50- is a minus too
+const EITHER_WAY = /^[-+]?[1-9]\d{0,2}[.,]\d{3}$/; // 12.000 or 12,000: thousands or three decimals
+// Which sign the amounts use for decimals: ',' or '.', or '' when the texts don't say.
+function numberStyle(texts) {
+  let comma = 0, dot = 0;
+  for (const v of texts) {
+    const t = bareNumber(v);
+    if (!PLAIN_NUMBER.test(t) || EITHER_WAY.test(t)) continue;
+    const signs = t.replace(/[^.,]/g, ''), last = signs.slice(-1); if (!last) continue;
+    const thousands = signs.length > 1 && new Set(signs).size === 1; // 1.250.000
+    if ((last === ',') !== thousands) comma++; else dot++;
+  }
+  if (comma > dot * 3) return ',';
+  if (dot > comma * 3) return '.';
+  if (!comma && !dot && texts.some(v => /\d\s?(kr\.?|,-|DKK|SEK|NOK)$|^(kr\.?|DKK|SEK|NOK)\s?\d/i.test(v.trim()))) return ',';
+  return '';
+}
+function toNumber(v, style = '') {
+  const t = bareNumber(v);
+  if (!PLAIN_NUMBER.test(t) || /^[-+]?0\d/.test(t)) return v;
   let s = t.replace(/[  ]/g, '');
-  const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
-  if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');           // 1.234,50
-  else if (lastDot > lastComma && lastComma >= 0) s = s.replace(/,/g, '');        // 1,234.50
-  else if (lastComma >= 0) s = /,\d{3}$/.test(s) && s.split(',').length > 2 ? s.replace(/,/g, '') : s.replace(',', '.');
-  else if (/\.\d{3}$/.test(s) && (s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+  if (EITHER_WAY.test(s)) {
+    if (!style) return v;
+    s = s.includes(style) ? s.replace(',', '.') : s.replace(/[.,]/, '');
+  } else {
+    const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
+    if (lastComma > lastDot && lastDot >= 0) s = s.replace(/\./g, '').replace(',', '.');   // 1.234,50
+    else if (lastDot > lastComma && lastComma >= 0) s = s.replace(/,/g, '');               // 1,234.50
+    else if (s.split(/[.,]/).length > 2) s = s.replace(/[.,]/g, '');                       // 1.250.000
+    else s = s.replace(',', '.');
+  }
   const n = Number(s); return Number.isFinite(n) ? n : v;
 }
 // Letter positions straight from the page's drawing instructions (pdf-text.js), so two cells close together
@@ -1150,8 +1176,10 @@ async function pdfToExcel(file, pdf, title, progress, mode = 'auto') {
     // rows by page, with an empty row between pages
     lines.forEach((l, r) => { l.row = rows[r]; });
     const kept = new Set(mode === 'many' ? rows : xlJoinWrapped(lines, rows, cols, mode));
-    for (const pl of g) { if (page++ > 1) all.push([]); for (const l of pl) if (kept.has(l.row)) all.push(l.row.map(toNumber)); }
+    for (const pl of g) { if (page++ > 1) all.push([]); for (const l of pl) if (kept.has(l.row)) all.push(l.row); }
   }
+  const style = numberStyle(all.flat());
+  all.forEach((row, i) => { all[i] = row.map(v => toNumber(v, style)); });
   const ws = XLSX.utils.aoa_to_sheet(all);
   // column widths from the longest text in each column
   const n = all.reduce((m, r) => Math.max(m, r.length), 0);
