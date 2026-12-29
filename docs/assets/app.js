@@ -610,7 +610,7 @@ async function readText(file) {
 }
 async function readDoc(file) {
   const e = ext(file.name);
-  if (e === 'docx') { await lib('mammoth'); const ab = await file.arrayBuffer(); const r = await mammoth.convertToHtml({ arrayBuffer: ab }); return { html: r.value, ab }; }
+  if (e === 'docx') { await lib('mammoth'); const ab = await file.arrayBuffer(); const r = await mammoth.convertToHtml({ arrayBuffer: ab }, { styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Titel'] => h1:fresh", "p[style-name='Subtitle'] => h2:fresh", "p[style-name='Undertitel'] => h2:fresh"] }); return { html: r.value, ab }; } // (Word's own Title style is a heading too)
   const text = await readText(file);
   if (e === 'md' || e === 'markdown') { await lib('marked'); return { html: marked.parse(text), md: text, text }; }
   if (e === 'html' || e === 'htm') return { html: text };
@@ -886,6 +886,8 @@ async function convertDoc(file, target, o, progress = () => {}) {
     if (!m) {
       await lib('turndown');
       const td = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
+      // a table stays a table (the first row as its heading)
+      td.addRule('table', { filter: 'table', replacement: (c, node) => '\n\n' + mdTable([...node.querySelectorAll('tr')].map(tr => [...tr.children].map(x => x.textContent.replace(/\s+/g, ' ').trim()))) + '\n' });
       td.remove(['script', 'style']);
       m = td.turndown(new DOMParser().parseFromString(d.html, 'text/html').body.innerHTML);
     }
@@ -917,8 +919,11 @@ async function readWorkbook(file) {
       const wb = XLSX.read(text, { type: 'string', FS: ';', raw: true });
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });
       const num = v => (typeof v === 'string' && !/^-?0\d/.test(v.trim()) && /^-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$/.test(v.trim()) ? parseFloat(v.trim().replace(/\./g, '').replace(',', '.')) : v);
-      const out = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(out, XLSX.utils.aoa_to_sheet(rows.map(r => r.map(num))), 'Sheet1');
+      const out = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows.map(r => r.map(num)));
+      // the numbers keep the look they had: 1.234,50 is the number 1234.5 shown with thousands and two decimals
+      rows.forEach((r, i) => r.forEach((v, j) => { const c = ws[XLSX.utils.encode_cell({ r: i, c: j })]; if (!c || c.t !== 'n' || typeof v !== 'string') return;
+        const dec = (v.split(',')[1] || '').length, grp = /\d\.\d{3}/.test(v); if (dec || grp) c.z = (grp ? '#,##0' : '0') + (dec ? '.' + '0'.repeat(dec) : ''); }));
+      XLSX.utils.book_append_sheet(out, ws, 'Sheet1');
       return out;
     }
     return XLSX.read(text, { type: 'string', raw: false });
@@ -947,7 +952,10 @@ async function convertData(file, target) {
   if (target === 'xlsx') return [{ name: title + '.xlsx', blob: new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }) }];
   if (target === 'csv') return names.map(n => ({ name: sheetName(n) + '.csv', blob: new Blob(['﻿' + XLSX.utils.sheet_to_csv(wb.Sheets[n])], { type: 'text/csv' }) }));
   if (target === 'json') {
-    const obj = multi ? Object.fromEntries(names.map(n => [n, XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: null })])) : XLSX.utils.sheet_to_json(wb.Sheets[names[0]], { defval: null });
+    // a date is written as the day it is (2026-10-01), not as a moment that lands on the day before in another time zone
+    const p2 = n => String(n).padStart(2, '0'), day = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}` + (d.getHours() || d.getMinutes() || d.getSeconds() ? `T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}` : '');
+    const rowsOf = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: null }).map(o => { for (const k in o) if (o[k] instanceof Date) o[k] = day(o[k]); return o; });
+    const obj = multi ? Object.fromEntries(names.map(n => [n, rowsOf(n)])) : rowsOf(names[0]);
     return [{ name: title + '.json', blob: new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }) }];
   }
   if (target === 'md') return [{ name: title + '.md', blob: new Blob([names.map(n => (multi ? `## ${n}\n\n` : '') + mdTable(sheetRows(wb.Sheets[n]))).join('\n')], { type: 'text/markdown' }) }];
@@ -964,8 +972,9 @@ function localNumbers(ws) {
   const lang = document.documentElement.lang || 'en', sep = { da: ['.', ','], de: ['.', ','], es: ['.', ','], sv: ['\u00a0', ','], no: ['\u00a0', ','], fr: ['\u00a0', ','] }[lang];
   if (!sep) return ws;
   const out = { ...ws };
-  for (const k in ws) { const c = ws[k]; if (k[0] === '!' || !c || c.t !== 'n' || typeof c.w !== 'string' || (c.z && XLSX.SSF.is_date(c.z))) continue;
-    out[k] = { ...c, w: c.w.replace(/\d[\d,]*(\.\d+)?/g, m => m.replace(/[.,]/g, x => (x === ',' ? sep[0] : sep[1]))) }; }
+  for (const k in ws) { const c = ws[k]; if (k[0] === '!' || !c || c.t !== 'n' || (c.z && XLSX.SSF.is_date(c.z))) continue;
+    const w = typeof c.w === 'string' ? c.w : XLSX.utils.format_cell(c); if (typeof w !== 'string') continue;
+    out[k] = { ...c, w: w.replace(/\d[\d,]*(\.\d+)?/g, m => m.replace(/[.,]/g, x => (x === ',' ? sep[0] : sep[1]))) }; }
   return out;
 }
 async function sheetsToPDF(wb, title) {
@@ -3724,7 +3733,7 @@ async function openQR() {
   await lib('qr');
   qrcode.stringToBytes = s => Array.from(new TextEncoder().encode(s));
   const $q = id => box.querySelector('#' + id), type = () => box.querySelector('input[name="qrType"]:checked').value;
-  const escW = v => String(v).replace(/([\;,:"])/g, '\\$1'), escV = v => String(v).replace(/([\;,])/g, '\\$1').replace(/\n/g, '\\n');
+  const escW = v => String(v).replace(/([\\;,:"])/g, '\\$1'), escV = v => String(v).replace(/([\\;,])/g, '\\$1').replace(/\n/g, '\\n');
   const payload = () => {
     const t = type();
     if (t === 'link') return $q('qrText').value.trim();
