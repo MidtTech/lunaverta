@@ -225,6 +225,8 @@ main[tabindex="-1"]:focus { outline: none; }
 .q th { padding: 7px 9px; background: #17263d; color: #fff; font-size: 12px; text-align: left; }
 .q td { padding: 8px 9px; vertical-align: top; }
 .q td:first-child { white-space: nowrap; }
+/* between tablet and laptop the sheet is narrow: smaller margins and type, so the table stays on the paper */
+@media (min-width: 960px) and (max-width: 1199px) { .q { gap: 22px; padding: 30px 24px 32px; font-size: 12px; } .q th, .q td { padding-inline: 6px; } .q th { font-size: 11px; } .q-top { font-size: 16px; } .q-top b:first-child { font-size: 20px; } .q-sum div { padding-inline: 6px; } .q-sum .q-total { padding-inline: 6px; } .demo-say { padding-inline: 24px; } }
 .q tbody tr:nth-child(odd) { background: #f1f4f7; }
 .q .q3, .q .q4 { text-align: right; white-space: nowrap; }
 .q .q2 { white-space: nowrap; }
@@ -257,6 +259,13 @@ main[tabindex="-1"]:focus { outline: none; }
 .q-xls th, .q-xls td { height: 34px; padding: 6px 9px; border-right: 1px solid #dcdfe8; border-bottom: 1px solid #dcdfe8; text-align: left; font-weight: 400; white-space: nowrap; }
 .q-xls th { background: #eef0f5; color: #4d536b; text-align: center; font-weight: 500; }
 .q-xls .hd td { font-weight: 600; }
+/* the description column gives way first, as a narrow column does in a spreadsheet, so the amounts are always in view */
+@media (min-width: 960px) {
+  .q-xls table { table-layout: fixed; }
+  .q-xls :is(th, td):first-child { width: 34px; padding-inline: 4px; text-align: center; }
+  .q-xls :is(th, td):nth-child(2) { width: 17%; } .q-xls :is(th, td):nth-child(4) { width: 13%; } .q-xls :is(th, td):nth-child(5), .q-xls :is(th, td):nth-child(6) { width: 19%; }
+  .q-xls td { overflow: hidden; text-overflow: ellipsis; }
+}
 .q-xls .n { text-align: right; font-variant-numeric: tabular-nums; }
 .q-xls .sum td:nth-last-child(-n+2) { font-weight: 600; }
 .q-xls .sum .n { background: #fbe7a8; }
@@ -1396,7 +1405,8 @@ h2 .beta { font-size: 12px; vertical-align: 3px; }
 /* small windows */
 .pw-dialog { border: 0; border-radius: 8px; }
 .pw-dialog::backdrop { background: rgba(12, 15, 48, .55); }
-.pw-dialog form { gap: 16px; padding: 26px; }
+.pw-dialog form { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 26px; } /* one column that never grows wider than the window */
+@media (max-width: 480px) { .pw-dialog form { padding: 22px 18px; } }
 .pw-dialog h2 { font: 700 22px/1.2 var(--f-body); letter-spacing: -.018em; }
 .pw-dialog label { font-size: 15px; font-weight: 600; }
 .pw-dialog label.pw-show { font-weight: 400; }
@@ -1419,6 +1429,29 @@ html.dragging-files::after { inset: 0; border: 10px solid var(--sun); border-rad
 .prep-bar span { background: var(--moon); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } .prep-bar span { width: 100%; } }
 #edBody:focus-visible { outline-offset: -3px; }
+/* Phones and tablets: a field with text smaller than 16 px makes an iPhone zoom the whole page in when it is tapped.
+   The fields that lie on the PDF page itself are left alone: they are as big as the text they stand for. */
+@media (hover: none) and (pointer: coarse) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):not(.ed-edit, .ed-field, .ed-text *, .ed-mark *, .ed-block *) { font-size: 16px !important; }
+  /* and links that are buttons get room for a finger */
+  .linkish { padding-block: 9px; }
+  .hero-links { gap: 0 24px; }
+  .work-foot { row-gap: 0; }
+}
+.pw-btns { flex-wrap: wrap; }
+/* Add % to prices on a phone: each line of the quote stands above its numbers, so nothing has to be scrolled sideways */
+@media (max-width: 600px) {
+  .mk-table, .mk-table thead, .mk-table tbody { display: block; }
+  .mk-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr); align-items: center; gap: 2px 8px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  .mk-table tbody tr:last-child { border-bottom: 0; }
+  .mk-table thead tr { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+  .mk-table :is(td, th) { position: static; padding: 0; border: 0; background: none; }
+  .mk-table :is(td, th):first-child { grid-column: 1 / -1; font-weight: 600; }
+  .mk-table th:first-child { display: none; }
+  .mk-table :is(td, th).mk-num:last-child { grid-column: 4; }
+  .mk-pct input { width: 58px; } .mk-unit input { width: 88px; }
+  .mk-table .mk-pct-h { width: 76px; } .mk-table .mk-unit-h { width: 88px; text-align: right; }
+}
 
 /* ---------- PDF to Excel: columns and rows (pdf-excel.js) ---------- */
 .xl { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); }

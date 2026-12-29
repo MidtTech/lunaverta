@@ -1208,6 +1208,86 @@ await test('the menu on a phone opens and closes, and holds the languages', asyn
   await done(p);
 });
 
+// ---------- found in the full check of December 2026: each of these went wrong once ----------
+const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
+const pdfItems = async (buf, n = 1) => { const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'), d = await pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0 }).promise; return (await (await d.getPage(n)).getTextContent()).items; };
+await test('a PDF that opens without a password but is locked against printing is unlocked without asking for one', async () => {
+  const p = await page('/unlock-pdf/'); await p.setInputFiles('#fileInput', join(FIX, 'restricted.pdf'));
+  const out = await saveFirst(p); assert(!(await p.$('dialog[open]')), 'asked for a password that does not exist');
+  assert(!(await PDFDocument.load(out.buf)).isEncrypted, 'still locked'); await done(p);
+});
+
+await test('a CSV saved by Excel on Windows keeps its letters and its numbers (æ ø å, 1.234,50)', async () => {
+  const csv = Buffer.from('Navn;By;Beløb\r\nSøren Ærø;Århus;1.234,50\r\n', 'latin1');
+  let p = await page('/da/csv-til-excel/'); await p.setInputFiles('#fileInput', { name: 'dansk.csv', mimeType: 'text/csv', buffer: csv });
+  const XL = require('xlsx'), ws = XL.read((await saveFirst(p)).buf).Sheets.Sheet1; same([ws.A2.v, ws.B2.v, ws.C2.v, ws.C1.v], ['Søren Ærø', 'Århus', 1234.5, 'Beløb']); await done(p);
+  p = await page('/da/excel-til-pdf/'); await p.setInputFiles('#fileInput', { name: 'dansk.csv', mimeType: 'text/csv', buffer: csv });
+  const t = (await pdfItems((await saveFirst(p)).buf)).map(i => i.str).join(' '); assert(/1\.234,50/.test(t) && /Søren Ærø/.test(t), 'PDF says: ' + t); await done(p);
+});
+
+await test('Excel to JSON writes a date as the day it is, and Word to Markdown keeps the title and the table', async () => {
+  const XL = require('xlsx'), ws = XL.utils.aoa_to_sheet([['Dag', 'Antal'], [new Date(2026, 9, 1), 3]], { cellDates: true }), wb = XL.utils.book_new(); XL.utils.book_append_sheet(wb, ws, 'A');
+  let p = await page('/'); await p.setInputFiles('#fileInput', { name: 'd.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XL.write(wb, { type: 'buffer', bookType: 'xlsx' }) });
+  await p.click('#targetRow .tgt:text-is("JSON")'); const j = JSON.parse((await saveFirst(p)).buf.toString()); assert(j[0].Dag === '2026-10-01', 'date: ' + j[0].Dag); await done(p);
+  p = await page('/'); await p.setInputFiles('#fileInput', { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Title</h1><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table><script>document.title="x"</script>') });
+  await p.click('#targetRow .tgt:text-is("MD")'); const md = (await saveFirst(p)).buf.toString(); assert(/^# Title/m.test(md) && /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|/.test(md) && !/document/.test(md), 'markdown: ' + md); await done(p);
+});
+
+await test('a flattened form is a clean file, and edited details leave no old copy behind', async () => {
+  let p = await page('/flatten-pdf/'); await p.setInputFiles('#fileInput', join(FIX, 'form.pdf'));
+  let d = await PDFDocument.load((await saveFirst(p)).buf); assert(!d.catalog.has(PDFName.of('AcroForm')) && !d.getPage(0).node.has(PDFName.of('Annots')), 'fields or pointers to them are left'); await done(p);
+  const src = await PDFDocument.create(); src.addPage([300, 300]); src.setTitle('Old secret title'); src.setAuthor('Old Author');
+  const xmp = src.context.register(src.context.flateStream('<x:xmpmeta xmlns:x="adobe:ns:meta/"><dc:title>Old secret title</dc:title></x:xmpmeta>', { Type: 'Metadata', Subtype: 'XML' })); src.catalog.set(PDFName.of('Metadata'), xmp);
+  p = await page('/edit-pdf-metadata/'); await p.setInputFiles('#fileInput', file('m.pdf', Buffer.from(await src.save({ useObjectStreams: false }))));
+  await p.waitForSelector('dialog[open]'); await p.fill('dialog input[name="title"]', 'New title'); await p.fill('dialog input[name="keywords"]', 'wood, nails'); await p.click('dialog[open] [value="ok"]');
+  const out = (await saveFirst(p)).buf; d = await PDFDocument.load(out, { updateMetadata: false });
+  assert(d.getTitle() === 'New title' && d.getKeywords() === 'wood, nails', `title "${d.getTitle()}", keywords "${d.getKeywords()}"`);
+  assert(!d.catalog.has(PDFName.of('Metadata')) && !out.includes('Old Author'), 'the old details are still in the file'); await done(p);
+});
+
+await test('on a turned page, header, page number, added text and a signature all read the right way up', async () => {
+  const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); for (const r of [0, 90]) { const pg = d.addPage([595, 842]); pg.drawText('Body', { x: 60, y: 700, size: 14, font: f }); pg.setRotation({ type: 'degrees', angle: r }); }
+  const turned = Buffer.from(await d.save());
+  // the angle a text is written at, and where it lands on the page as shown (y from the top, as a share of the height)
+  const where = async (buf, word) => { const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'), doc = await pdfjs.getDocument({ data: new Uint8Array(buf), verbosity: 0 }).promise, pg = await doc.getPage(2), vp = pg.getViewport({ scale: 1 }), it = (await pg.getTextContent()).items.find(i => i.str.includes(word)); if (!it) return null; const [a, b, , , e, g] = pdfjs.Util.transform(vp.transform, it.transform); return { upright: Math.abs(b) < .01 && a > 0, y: g / vp.height, x: e / vp.width }; };
+  let p = await page('/add-header-footer-to-pdf/'); await p.setInputFiles('#fileInput', file('t.pdf', turned)); await p.waitForSelector('dialog[open]'); await p.fill('dialog input[name="header"]', 'HEADTEXT'); await p.click('dialog[open] [value="ok"]');
+  let w = await where((await saveFirst(p)).buf, 'HEADTEXT'); assert(w && w.upright && w.y < .08, 'header on the turned page: ' + JSON.stringify(w)); await done(p);
+  p = await page('/da/tilfoej-sidetal-til-pdf/'); await p.setInputFiles('#fileInput', file('t.pdf', turned)); await p.waitForSelector('.sig-dialog[open]'); await p.selectOption('select[name="nfmt"]', 'pageof'); await p.click('#stOk');
+  // text with two lines and a signature on the turned page
+  const L = p.locator('.ed-stage-wrap .ed-layer').nth(1); await L.scrollIntoViewIfNeeded(); let lb = await L.boundingBox();
+  await p.click('#edAddText'); await p.mouse.click(lb.x + lb.width * .2, lb.y + lb.height * .4); await p.locator('.ed-text textarea').last().fill('Line one\nLine two');
+  await p.click('#edSign'); const pad = p.locator('.sig-pad'); await pad.waitFor(); const b = await pad.boundingBox(); await p.mouse.move(b.x + 40, b.y + 110); await p.mouse.down(); for (let i = 1; i <= 24; i++) await p.mouse.move(b.x + 40 + i * 14, b.y + 110 - Math.sin(i / 2) * 18); await p.mouse.up(); await p.click('.sig-dialog button[type="submit"]');
+  await L.scrollIntoViewIfNeeded(); lb = await L.boundingBox(); await p.mouse.click(lb.x + lb.width * .6, lb.y + lb.height * .75); await p.waitForSelector('.ed-img');
+  const box = await p.locator('.ed-img').last().boundingBox(); assert(box.width > box.height * 1.5, `the signature is shown ${Math.round(box.width)} × ${Math.round(box.height)} on the turned page`);
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]), out = await readFile(await dl.path());
+  w = await where(out, 'Side 2 af 2'); assert(w && w.upright && w.y > .92, 'page number on the turned page: ' + JSON.stringify(w));
+  const one = await where(out, 'Line one'), two = await where(out, 'Line two'); assert(one && two && one.upright && two.y > one.y && !(await where(out, '?')), 'added text: ' + JSON.stringify([one, two]));
+  // the signature as it is drawn: wider than tall on the page as shown
+  const ink = await p.evaluate(async b64 => { const d = await window.LVApp.pdfjsDoc(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'x.pdf')), pg = await d.getPage(2), vp = pg.getViewport({ scale: 1 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await pg.render({ canvasContext: x, viewport: vp }).promise; const px = x.getImageData(0, 0, c.width, c.height).data; let x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0; for (let yy = Math.round(c.height * .55); yy < c.height * .9; yy++) for (let xx = 0; xx < c.width; xx++) { const k = (yy * c.width + xx) * 4; if (px[k + 2] > px[k] + 40) { x0 = Math.min(x0, xx); x1 = Math.max(x1, xx); y0 = Math.min(y0, yy); y1 = Math.max(y1, yy); } } return [x1 - x0, y1 - y0]; }, out.toString('base64'));
+  assert(ink[0] > ink[1] * 1.5, 'the saved signature lies on its side: ' + ink); await done(p);
+});
+
+await test('a corrected line in a letter stays at the left margin, and text typed with a backslash makes a working Wi-Fi code', async () => {
+  const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
+  ['This first line of the letter runs all the way from the left margin to the right one, as most do.', 'So does the second line of the same paragraph, which is just as long as the first one was here.', 'And the third line of the paragraph is again a full line of text between the same two margins.'].forEach((t, i) => pg.drawText(t, { x: 72, y: 700 - i * 16, size: 10.6, font: f }));
+  let p = await page('/edit-pdf/'); await p.setInputFiles('#fileInput', file('letter.pdf', Buffer.from(await d.save()))); await p.waitForSelector('.ed-thumb img'); await p.click('.ed-thumb'); await p.waitForSelector('#edEditText'); await p.waitForTimeout(600);
+  await p.click('#edEditText'); await p.waitForSelector('.ed-run'); await p.locator('.ed-run').nth(1).click(); await p.locator('.ed-edit').fill('Short now.'); await p.keyboard.press('Enter');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]), it = (await pdfItems(await readFile(await dl.path()))).find(i => i.str.includes('Short now'));
+  assert(it && Math.abs(it.transform[4] - 72) < 1.5, 'the short line starts at x = ' + (it && it.transform[4])); await done(p);
+  p = await page('/qr-code-generator/'); await p.waitForSelector('#qrText'); await p.click('label:has(input[value="wifi"])'); await p.fill('#qrSsid', 'Net'); await p.fill('#qrPass', 'a\\b;c');
+  const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('#qrSvg')]); const n = (await readFile(await dl2.path())).toString().match(/viewBox="0 0 (\d+)/)[1];
+  const plain = await page('/qr-code-generator/'); await plain.waitForSelector('#qrText'); await plain.fill('#qrText', 'WIFI:T:WPA;S:Net;P:a\\\\b\\;c;;'); const [dl3] = await Promise.all([plain.waitForEvent('download'), plain.click('#qrSvg')]);
+  assert((await readFile(await dl2.path())).toString() === (await readFile(await dl3.path())).toString(), 'the Wi-Fi code does not hold P:a\\\\b\\;c (size ' + n + ')'); await done(plain); await done(p);
+});
+
+await test('a scanned PDF says why nothing was found, and the reader offers Fill in for a form made by another program', async () => {
+  const img = await photo(600, 800), d = await PDFDocument.create(), im = await d.embedJpg(img); d.addPage([600, 800]).drawImage(im, { x: 0, y: 0, width: 600, height: 800 });
+  let p = await page('/redact-pdf/'); await p.setInputFiles('#fileInput', file('scan.pdf', Buffer.from(await d.save()))); await p.waitForSelector('#edFindPanel');
+  await p.waitForFunction(() => /scan/i.test(document.querySelector('#edFindStatus').textContent), null, { timeout: 30000 }); await done(p);
+  p = await page('/'); await p.evaluate(async b64 => { (await window.LVLoadViewer()).open(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'form.pdf', { type: 'application/pdf' }), { name: 'form.pdf', kind: 'file' }); }, (await readFile(join(FIX, 'form.pdf'))).toString('base64'));
+  await p.waitForSelector('#vwFill', { timeout: 30000 }); await done(p);
+});
+
 await test('the home page works on a phone', async () => {
   const p = await page('/da/', { viewport: { width: 390, height: 844 } });
   const wide = await p.evaluate(() => document.documentElement.scrollWidth);

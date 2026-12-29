@@ -3291,6 +3291,8 @@ toolNav.addEventListener('click', e => {
     if (find.value) { find.value = ''; find.dispatchEvent(new Event('input')); }
     useTool({ tool: a.dataset.t, preset: a.dataset.p, mode: a.dataset.m || '', name: a.textContent });
     rememberTool(); renderTray(); scrollTo(0, 0);
+    // Merge with only one file here: say what is missing instead of doing nothing
+    if (a.dataset.p === 'merge' && !canMerge(tray.map(x => x.kind))) { toast(T('toast.mergeTwo')); return; }
     afterAdd(tray.slice());
   } else { // it can't use these files: its page opens beside this one, so nothing here is lost
     a.target = '_blank'; setTimeout(() => a.removeAttribute('target'));
