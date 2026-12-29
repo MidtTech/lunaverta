@@ -56,7 +56,8 @@ export function demoSection(lang, path) {
   const tool = id => TOOLS.find(t => t.id === id)[lang], pct = `${q.vat}${lang === 'en' ? '' : '\u00a0'}%`;
   const cell = (v, cls = '') => `<td${cls ? ` class="${cls}"` : ''}>${v}</td>`, row = (n, cells, cls = '') => `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${n}</th>${cells.map((c, i) => cell(c, i > 2 && typeof c === 'string' && /\d/.test(c) ? 'n' : '')).join('')}</tr>`;
   const sheet = [row(1, q.head.map(esc), 'hd'), ...q.items.map((it, i) => row(i + 2, [CODES[i], esc(it), `${QTY[i]} ${q.units[i]}`, num(a.prices[i]), num(a.line[i])])),
-    row(6, ['', '', '', esc(q.sub), num(a.sub)]), row(7, ['', '', '', `${esc(q.tax)} ${pct}`, num(a.tax)]), row(8, ['', '', '', esc(q.tot), num(a.total)], 'sum')];
+    // the three sums: a long word ("Zwischensumme") runs out to the left over the empty cells beside it, as it does in a spreadsheet
+    ...[[6, esc(q.sub), a.sub, ''], [7, `${esc(q.tax)} ${pct}`, a.tax, ''], [8, esc(q.tot), a.total, 'sum']].map(([n, label, v, cls]) => `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${n}</th><td></td><td></td><td></td><td class="lb"><span>${label}</span></td><td class="n">${num(v)}</td></tr>`)];
   return `<section class="demo" aria-labelledby="h-demo">
       <fieldset class="demo-acts"><legend id="h-demo" class="sr-only">${esc(say.h)}</legend>${ACTS.map(([k], i) => `<label><input type="radio" name="demo" value="${k}"${i ? '' : ' checked'}><span>${esc(say[k][0])}</span></label>`).join('')}</fieldset>
       <div class="demo-say">${ACTS.map(([k, id]) => `<p data-on="${k}">${esc(say[k][1])} <a href="${path(lang, TOOLS.find(t => t.id === id).slug[lang])}">${esc(tool(id).name)}</a></p>`).join('')}</div>

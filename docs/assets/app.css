@@ -263,11 +263,13 @@ main[tabindex="-1"]:focus { outline: none; }
 @media (min-width: 960px) {
   .q-xls table { table-layout: fixed; }
   .q-xls :is(th, td):first-child { width: 34px; padding-inline: 4px; text-align: center; }
-  .q-xls :is(th, td):nth-child(2) { width: 17%; } .q-xls :is(th, td):nth-child(4) { width: 13%; } .q-xls :is(th, td):nth-child(5), .q-xls :is(th, td):nth-child(6) { width: 19%; }
+  .q-xls :is(th, td):nth-child(2) { width: 16%; } .q-xls :is(th, td):nth-child(4) { width: 15%; } .q-xls :is(th, td):nth-child(5) { width: 21%; } .q-xls :is(th, td):nth-child(6) { width: 19%; }
   .q-xls td { overflow: hidden; text-overflow: ellipsis; }
 }
+@media (min-width: 960px) and (max-width: 1199px) { .q-xls table { font-size: 12.5px; } .q-xls th, .q-xls td { padding-inline: 6px; } }
 .q-xls .n { text-align: right; font-variant-numeric: tabular-nums; }
 .q-xls .sum td:nth-last-child(-n+2) { font-weight: 600; }
+.q-xls td.lb { position: relative; overflow: visible; } .q-xls td.lb span { position: absolute; right: 9px; top: 50%; translate: 0 -50%; white-space: nowrap; }
 .q-xls .sum .n { background: #fbe7a8; }
 @media (max-width: 959px) {
   [data-preset="qr"] .hero { grid-template-columns: minmax(0, 1fr); gap: 24px; }
