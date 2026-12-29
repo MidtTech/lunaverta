@@ -86,6 +86,7 @@
             <select id="optGif"><option value="3" class="gifN">First 3 s</option><option value="5" class="gifN" selected>First 5 s</option><option value="10" class="gifN">First 10 s</option></select>
           </label>
           <label class="opt check" data-opt="merge"><input type="checkbox" id="optMerge" checked> <span data-i18n="opt.merge">Merge images into one PDF</span></label>
+          <p class="opt-later" id="optLater" hidden data-i18n="opt.later">Settings for a format appear when you have chosen it.</p>
           <label class="opt check" id="optAskWrap"><input type="checkbox" id="optAsk" checked> <span data-i18n="opt.ask">Ask where to save (Save as)</span></label>
           <button class="btn sm" id="optAgain" type="button" hidden data-i18n="opt.again">Convert again with these settings</button>
         </div>
@@ -106,15 +107,11 @@
         <div class="tray" id="tray" aria-live="polite"></div>
         <div class="targets" id="targets" hidden>
           <div class="target-main" id="targetMain" hidden></div>
-          <p class="targets-label" id="targetLabel"></p>
-          <div class="target-row" id="targetRow"></div>
+          <div class="target-sets" id="targetRow"></div>
           <p class="target-tip" id="targetTip" aria-hidden="true"></p>
         </div>
       </div>
-      <div class="drop">
-        <button class="btn" id="pick2" type="button" data-i18n="btn.choose">Choose files</button>
-        <p><span data-i18n="drop.any">or drop them anywhere on the page</span></p>
-      </div>
+      <div class="peek" id="peek" aria-hidden="true" hidden><img id="peekImg" alt="" decoding="async"></div>
       <div class="work-foot">
         <p><span data-i18n="trust.up">Nothing is uploaded</span> · <span data-i18n="trust.off">Works offline</span></p>
         <button class="linkish" id="optToggle" type="button" aria-expanded="false" aria-controls="options" data-i18n="opt.toggle">Settings</button>

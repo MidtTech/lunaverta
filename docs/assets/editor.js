@@ -239,12 +239,7 @@ function pageTools() {
       <button class="btn sm${S.editing ? ' primary' : ''}" type="button" id="edEditText" aria-pressed="${!!S.editing}" title="${esc(T('tip.edit'))}">${esc(T('ed.editText'))}</button>
       <button class="btn sm${S.paras ? ' primary' : ''}" type="button" id="edParas" aria-pressed="${!!S.paras}" title="${esc(T('tip.paras'))}">${esc(T('ed.paras'))}</button>
       <button class="btn sm${S.adding ? ' primary' : ''}" type="button" id="edAddText" aria-pressed="${!!S.adding}" title="${esc(T('tip.add'))}">${esc(T('ed.addText'))}</button>
-      <button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))} <span class="beta">${esc(T('beta'))}</span></button>
       <label class="ed-size" title="${esc(T('tip.size'))}"><span class="sr-only">${esc(T('ed.size'))}</span><select id="edSize">${[9, 10, 11, 12, 14, 16, 20, 24, 32].map(v => `<option value="${v}"${v === (S.size || 12) ? ' selected' : ''}>${v} pt</option>`).join('')}</select></label>
-    </span>
-    <span class="ed-group" role="group" aria-label="${esc(T('grp.mark'))}" data-label="${esc(T('grp.mark'))}">
-      <button class="btn sm${S.marking ? ' primary' : ''}" type="button" id="edMark" aria-pressed="${!!S.marking}" title="${esc(T('tip.mark'))}">${esc(T('ed.mark'))}</button>
-      <button class="btn sm${S.redacting ? ' primary' : ''}" type="button" id="edRedact" aria-pressed="${!!S.redacting}" title="${esc(T('tip.redact'))}">${esc(T('ed.redact'))}</button>
     </span>
     <span class="ed-group" role="group" aria-label="${esc(T('grp.insert'))}" data-label="${esc(T('grp.insert'))}">
       <button class="btn sm" type="button" id="edSign" title="${esc(T('tip.sign'))}">${esc(T('ed.sign'))}</button>
@@ -252,9 +247,14 @@ function pageTools() {
       <button class="btn sm${S.fielding ? ' primary' : ''}" type="button" id="edFields" aria-pressed="${!!S.fielding}" title="${esc(T('tip.fields'))}">${esc(T('ed.fields'))}</button>
       ${S.fielding ? `<label class="ed-size"><span class="sr-only">${esc(T('fld.kind'))}</span><select id="edFieldKind"><option value="text"${S.fieldKind === 'text' ? ' selected' : ''}>${esc(T('fld.text'))}</option><option value="area"${S.fieldKind === 'area' ? ' selected' : ''}>${esc(T('fld.area'))}</option><option value="check"${S.fieldKind === 'check' ? ' selected' : ''}>${esc(T('fld.check'))}</option></select></label>` : ''}
     </span>
+    <span class="ed-group" role="group" aria-label="${esc(T('grp.mark'))}" data-label="${esc(T('grp.mark'))}">
+      <button class="btn sm${S.marking ? ' primary' : ''}" type="button" id="edMark" aria-pressed="${!!S.marking}" title="${esc(T('tip.mark'))}">${esc(T('ed.mark'))}</button>
+      <button class="btn sm${S.redacting ? ' primary' : ''}" type="button" id="edRedact" aria-pressed="${!!S.redacting}" title="${esc(T('tip.redact'))}">${esc(T('ed.redact'))}</button>
+    </span>
     <span class="ed-group ed-group-find" role="group" aria-label="${esc(T('grp.privacy'))}" data-label="${esc(T('grp.privacy'))}">
       <button class="btn sm${findOn() ? ' primary' : ''}" type="button" id="edFind" aria-pressed="${findOn()}" title="${esc(T('tip.find'))}">${ICON.search}<span>${esc(T('ed.find'))}</span></button>
     </span>
+    <button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))} <span class="beta">${esc(T('beta'))}</span></button>
     <span class="ed-hint" id="edPageHint"></span>`;
   $('#edBack').onclick = showGrid;
   setTimeout(maybeTour, 400);
@@ -944,7 +944,7 @@ async function resume() {
   uid = Math.max(uid, ...[...d.state.matchAll(/"id":(\d+)/g)].map(m => +m[1]));
   H.quiet = false; S.dirty = true; draftFiles = files.length;
   const cur = d.current && S.pages.find(p => p.id === d.current && !p.deleted);
-  if (d.view === 'page' && cur) { S.view = 'page'; S.current = cur.id; }
+  if (d.view === 'page' && cur) { S.view = 'page'; S.current = cur.id; } else S.view = 'grid'; // back where the work was left
   render();
   app().toast(T('draft.back'), true);
 }
@@ -3058,6 +3058,7 @@ async function verifyGone(bytes, gone) {
 }
 
 // ---------- open ----------
+const SHORT = 3; // pages
 async function open(files, opt = {}) {
   S = { docs: [], pages: [], texts: [], blocks: [], paras: false, edits: [], boxes: [], fields: [], fielding: false, fieldKind: 'text', images: [], marks: [], watermark: null, pageNums: null, zoom: 1, marking: false, markTool: 'hl', markColor: 'yellow', search: null, placing: null, redacting: false, editing: false, values: {}, view: 'grid', current: null, adding: false, dirty: false, size: 12 };
   thumbCache.clear(); textCache.clear(); libDocs.clear(); pathCache.clear();
@@ -3073,6 +3074,9 @@ async function open(files, opt = {}) {
   // Tool pages that open straight at one job: sign, page numbers, watermark, filling in a form.
   if (['sign', 'nums', 'wm', 'form', 'makeform'].includes(opt.action) && S.pages.length) { S.view = 'page'; S.current = S.pages[0].id; }
   if (opt.action === 'makeform') S.fielding = true; // the Make a fillable PDF page opens ready to draw fields
+  // A short PDF opened just to be edited starts on its first page, with the text tools at hand: that is what most people
+  // come for. The overview of the pages is one button away, and it is still where longer PDFs and the page tools start.
+  if (S.view === 'grid' && !opt.action && files.length === 1 && S.pages.length && S.pages.length <= SHORT) { S.view = 'page'; S.current = S.pages[0].id; }
   render();
   if (opt.action === 'sign') openSign();
   else if (opt.action === 'nums' || opt.action === 'wm') openStamps(opt.action);

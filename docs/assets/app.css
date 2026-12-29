@@ -290,8 +290,13 @@ main[tabindex="-1"]:focus { outline: none; }
   .hero-note { font-size: 16px; }
   .demo, .howto { margin-inline: calc(12px - var(--side)); }
   .howto { padding: 24px 20px 24px; }
-  .demo-acts { flex-wrap: nowrap; padding: 8px 8px 0; overflow-x: auto; scrollbar-width: none; }
+  .demo-acts { flex-wrap: nowrap; padding: 8px 0 0 8px; overflow-x: auto; scrollbar-width: none; }
   .demo-acts::-webkit-scrollbar { display: none; }
+  /* More tabs wait to the right: the one at the edge fades out, under a strip that sticks to the edge. After the last
+     tab the strip lies over nothing. While there is more to see, the page's script shows the arrow in it (by its colour:
+     a change of the content itself makes Chrome forget how far the strip was scrolled). */
+  .demo-acts::after { content: "\203A"; position: sticky; right: 0; z-index: 1; flex: none; display: grid; place-items: center end; width: 44px; padding-right: 9px; background: linear-gradient(to right, rgb(255 255 255 / 0), rgb(255 255 255 / .94) 60%); color: transparent; font-size: 26px; font-weight: 600; line-height: 1; pointer-events: none; }
+  .demo-acts.more::after { color: #1c2263; }
   .demo-acts span { padding: 11px 12px; font-size: 15px; }
   .demo-say { padding: 8px 20px 12px; }
   .q { gap: 18px; min-height: 0; padding: 20px 18px 24px; }
@@ -303,7 +308,7 @@ main[tabindex="-1"]:focus { outline: none; }
   .q-foot { flex-direction: column; align-items: stretch; gap: 16px; }
   .q-xls { min-height: 0; }
 }
-@media (hover: none) and (pointer: coarse) { .hero-home .dock-or, .hero-tool .dock-or, .drop p { display: none; } }
+@media (hover: none) and (pointer: coarse) { .hero-home .dock-or, .hero-tool .dock-or { display: none; } }
 
 /* ==========================================================================
    4. The rest of the front page and the tool pages
@@ -500,10 +505,14 @@ html.working .wrap > header { padding-block: 12px; }
 .chip button { display: grid; flex: none; width: 36px; height: 36px; padding: 0; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 18px; }
 .chip button:hover { background: var(--accent-soft); color: var(--ink); }
 .targets { padding-top: 18px; }
+.target-sets { display: grid; gap: 18px; }
 .targets-label { margin: 0 0 10px; font-weight: 600; }
 .target-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .tgt { min-height: 44px; padding: 6px 15px; border: 1px solid var(--edge); border-radius: 6px; background: var(--raised); font-weight: 600; }
 .tgt:hover { border-color: var(--ink); background: var(--surface); }
+/* the choice most people want for this kind of file: the main button's colour */
+.tgt.likely { border-color: var(--main); background: var(--main); color: var(--main-ink); }
+.tgt.likely:hover { border-color: var(--main); background: color-mix(in srgb, var(--main) 86%, #6a74ff); }
 .target-tip { min-height: 1.5em; margin: 10px 0 0; color: var(--muted); font-size: 15px; }
 @media (hover: none) { .target-tip { display: none; } }
 .target-main { margin-bottom: 22px; }
@@ -518,8 +527,12 @@ html.working .wrap > header { padding-block: 12px; }
 .work.has-jobs .files:not(.order) .chip .nm { font-weight: 400; }
 .work.has-jobs .files:not(.order) .chip .sz { margin: 0; }
 .work.has-jobs .files:not(.order) .chip button { width: 30px; height: 30px; }
-.drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 18px; min-height: 150px; padding: 26px; border-radius: 8px; background: var(--surface); color: var(--muted); }
-.drop p { margin: 0; }
+/* one file: the top of its first page, or the picture itself, so it is plain which file this is */
+.peek { display: flex; justify-content: center; align-items: flex-start; max-height: 300px; padding: 26px 26px 0; overflow: hidden; border-radius: 8px; background: var(--surface); }
+.peek img { display: block; width: auto; max-width: min(100%, 440px); height: auto; background: #fff; box-shadow: 0 1px 2px rgb(20 23 43 / .14), 0 10px 28px rgb(20 23 43 / .13); }
+.peek.pic { align-items: center; padding-bottom: 26px; }
+.peek.pic img { max-height: 248px; background: none; }
+.work.has-jobs .peek { display: none; }
 .work-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
 .work-foot p { margin: 0 auto 0 0; }
 .work-foot .linkish { min-height: 32px; font-weight: 500; }
@@ -537,7 +550,9 @@ html.working .wrap > header { padding-block: 12px; }
   .row .acts { grid-column: 1 / -1; padding: 6px 0 0 36px; justify-content: flex-start; }
   .row .acts .btn { min-height: 44px; }
   .target-main .tgt { width: 100%; }
-  .drop { display: none; }
+  .peek { max-height: 230px; padding: 18px 18px 0; }
+  .peek.pic { padding-bottom: 18px; }
+  .peek.pic img { max-height: 194px; }
   .work-foot p { flex-basis: 100%; }
   .work-foot .linkish { min-height: 44px; }
 }
@@ -551,6 +566,7 @@ html.working .wrap > header { padding-block: 12px; }
 .opt input[type="range"] { width: 100%; }
 .opt.check { display: flex; align-items: flex-start; gap: 11px; }
 .opt.check input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; }
+.opt-later { margin: 0; color: var(--muted); font-size: 15px; }
 .hero .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px 22px; width: 100%; padding: 20px 22px; border-radius: 8px; background: var(--raised); }
 .hero .opt-h, .hero .options .btn { grid-column: 1 / -1; justify-self: start; }
 .main > .options { display: grid; align-content: start; gap: 20px; margin: 0 var(--side) 24px; padding: 22px; border-radius: 8px; background: var(--surface); }

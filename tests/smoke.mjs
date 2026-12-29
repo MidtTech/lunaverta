@@ -46,6 +46,9 @@ const OLD = await makePdf([['Service agreement', 'The price is 12.000 kr. per mo
 const NEW = await makePdf([['Service agreement', 'The price is 14.500 kr. per month.', 'Payment is due within 30 days.', 'A new clause about support.'], ['Page two', 'Nothing changes here.']]);
 const file = (name, buffer) => ({ name, mimeType: 'application/pdf', buffer });
 
+// A short PDF opens in the editor on its first page; the tools for whole pages are in the overview, one button away.
+const allPages = async p => { await p.waitForSelector('#edBack', { timeout: 30000 }); await p.click('#edBack'); await p.waitForSelector('#edReverse'); };
+
 // ---------- runner ----------
 const results = [];
 async function test(name, fn) {
@@ -374,7 +377,7 @@ await test('the PDF editor is fetched only when needed, and still opens from the
   await p.waitForTimeout(1500); assert(!got.length, 'editor loaded on the home page: ' + got.join(', '));
   const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); d.addPage([595, 842]).drawText('Hello', { x: 60, y: 780, size: 20, font: f });
   await p.setInputFiles('#fileInput', file('hello.pdf', Buffer.from(await d.save()))); await p.click('#targetRow .tgt:has-text("Edit")');
-  await p.waitForSelector('.ed-card', { timeout: 20000 }); assert(got.length === 2, 'editor files fetched: ' + got.length);
+  await p.waitForSelector('#edEditText', { timeout: 20000 }); assert(got.length === 2, 'editor files fetched: ' + got.length);
   await done(p);
 });
 
@@ -722,7 +725,7 @@ await test('a finished PDF shows a page preview and can go straight on to the ne
 await test('unsaved work in the editor survives a reload and can be discarded', async () => {
   const p = await page('/edit-pdf/');
   await p.setInputFiles('#fileInput', file('agreement.pdf', OLD));
-  await p.waitForSelector('#edReverse', { timeout: 30000 });
+  await allPages(p);
   await p.click('#edReverse');
   await p.waitForTimeout(1600);
   await p.reload();
@@ -740,7 +743,7 @@ await test('unsaved work in the editor survives a reload and can be discarded', 
 await test('unsaved work is kept as plain bytes (Safari\'s private windows refuse files), and a copy kept by an earlier version still opens', async () => {
   const p = await page('/edit-pdf/');
   await p.setInputFiles('#fileInput', file('agreement.pdf', OLD));
-  await p.waitForSelector('#edReverse', { timeout: 30000 });
+  await allPages(p);
   await p.click('#edReverse');
   await p.waitForTimeout(1600);
   // what is kept, and (outside WebKit, which runs here like a private window) put it back the way the earlier version kept it: as File objects
@@ -829,7 +832,7 @@ await test('a PDF opened from Windows shows straight away, and the editor can sa
   assert(/Service agreement/.test(await p.innerText('#viewer .vw-page')), 'text layer has no text');
   assert(/2/.test(await p.innerText('#vwInfo')), 'page count: ' + await p.innerText('#vwInfo'));
   await p.click('#vwEdit');
-  await p.waitForSelector('#edSave', { timeout: 30000 });
+  await allPages(p);
   await p.click('#edReverse');
   await p.click('#edSave');
   await p.waitForSelector('dialog[open] input[value="over"]');
@@ -1178,6 +1181,68 @@ await test('the working screen: files open it, the side menu changes the tool in
   await done(p);
 });
 
+await test('one file on the working screen: two sets of choices with plain names, the likely one marked, its first page shown, and settings that wait for a choice', async () => {
+  const p = await page('/da/');
+  await p.setInputFiles('#fileInput', file('a.pdf', OLD));
+  await p.waitForSelector('html.working #targetRow .tgt');
+  const sets = () => p.evaluate(() => [...document.querySelectorAll('#targetRow .target-set')].map(s => s.querySelector('.targets-label').textContent + ': ' + [...s.querySelectorAll('.tgt')].map(b => b.textContent).join(', ')));
+  let got = await sets();
+  assert(got.length === 2 && /^Ret: Redigér, /.test(got[0]) && /^Lav om til: .*Word, Excel/.test(got[1]) && !/DOCX|XLSX/.test(got.join()), 'the two sets: ' + got.join(' | '));
+  assert(await p.locator('#targetRow .tgt.likely').count() === 1 && await p.innerText('#targetRow .tgt.likely') === 'Redigér', 'the likely choice for a PDF is not Redigér');
+  // the top of its first page, and the number of pages beside its name; the list is not drawn again for it (a button in it keeps the focus)
+  await p.focus('#targetRow .tgt.likely');
+  await p.waitForFunction(() => { const i = document.querySelector('#peek:not([hidden]) img'); return i && i.complete && i.naturalWidth > 300; }, null, { timeout: 20000 });
+  assert(/2 sider/.test(await p.innerText('#tray .sz')), 'pages beside the name: ' + await p.innerText('#tray .sz'));
+  assert(await p.evaluate(() => document.activeElement.classList.contains('likely')), 'the focus was lost when the picture came');
+  // no setting is shown before its format is chosen, and one line says so
+  const state = () => p.evaluate(() => ({ opts: [...document.querySelectorAll('#options [data-opt]')].filter(o => !o.hidden).map(o => o.dataset.opt).join(), later: !document.querySelector('#optLater').hidden, peek: !!document.querySelector('#peek').offsetParent }));
+  let st = await state(); assert(st.opts === '' && st.later && st.peek, 'before a choice: ' + JSON.stringify(st));
+  await p.click('#targetRow .tgt:text-is("JPG")'); await p.waitForSelector('.row.done', { timeout: 60000 });
+  st = await state(); assert(st.opts === 'quality,size' && !st.later && !st.peek, 'after choosing JPG: ' + JSON.stringify(st));
+  await p.click('#clearOut'); await p.waitForSelector('html:not(.working)');
+  // several files: merging is the likely choice; a CSV is most likely on its way to Excel
+  await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
+  await p.waitForSelector('#targetRow .tgt.likely');
+  assert(await p.innerText('#targetRow .tgt.likely') === 'Saml' && !(await p.evaluate(() => !!document.querySelector('#peek').offsetParent)), 'two PDFs: ' + await p.innerText('#targetRow .tgt.likely'));
+  got = await sets(); assert(/^Konvertér alle til: /.test(got[1]), 'label for several files: ' + got[1]);
+  await p.click('#clearOut'); await p.waitForSelector('html:not(.working)');
+  await p.setInputFiles('#fileInput', { name: 'tal.csv', mimeType: 'text/csv', buffer: Buffer.from('a;b\n1;2\n') });
+  await p.waitForSelector('#targetRow .tgt.likely');
+  got = await sets(); assert(got.length === 1 && await p.innerText('#targetRow .tgt.likely') === 'Excel', 'a CSV: ' + got.join(' | ') + ' / ' + await p.innerText('#targetRow .tgt.likely'));
+  await done(p);
+});
+
+await test('the editor opens a short PDF on its first page with the text tools first; a longer one, and the tools for whole pages, start in the overview', async () => {
+  let p = await page('/edit-pdf/');
+  await p.setInputFiles('#fileInput', file('agreement.pdf', OLD)); // two pages
+  await p.waitForSelector('#edEditText', { timeout: 30000 });
+  assert(!(await p.locator('#edReverse').count()), 'the overview is shown as well');
+  const ids = await p.evaluate(() => [...document.querySelectorAll('#edTools [id]')].map(e => e.id)), at = id => ids.indexOf(id);
+  assert(at('edEditText') > 0 && at('edEditText') < at('edSign') && at('edSign') < at('edMark') && at('edMark') < at('edFind') && at('edFind') < at('edMarkup'), 'order of the tools: ' + ids.join(' '));
+  await allPages(p); assert(await p.locator('.ed-thumb').count() === 2, 'the overview does not hold the two pages');
+  await p.click('#edCancel'); await done(p);
+  p = await page('/edit-pdf/');
+  await p.setInputFiles('#fileInput', file('long.pdf', await makePdf([['One'], ['Two'], ['Three'], ['Four']])));
+  await p.waitForSelector('#edReverse', { timeout: 30000 }); assert(!(await p.locator('#edEditText').count()), 'four pages opened on a page');
+  await p.click('#edCancel'); await done(p);
+  p = await page('/delete-pdf-pages/');
+  await p.setInputFiles('#fileInput', file('agreement.pdf', OLD));
+  await p.waitForSelector('#edReverse', { timeout: 30000 }); assert(!(await p.locator('#edEditText').count()), 'the page tool opened on a page');
+  await p.click('#edCancel'); await done(p);
+});
+
+await test('the tabs over the quote on a phone: an arrow at the edge while more wait, none at the end, and a chosen tab comes into view', async () => {
+  const p = await page('/da/', { viewport: { width: 390, height: 780 } });
+  const st = () => p.evaluate(() => { const a = document.querySelector('.demo-acts'), last = a.querySelector('label:last-of-type').getBoundingClientRect(), box = a.getBoundingClientRect(); return { more: a.classList.contains('more'), arrow: getComputedStyle(a, '::after').color !== 'rgba(0, 0, 0, 0)', left: Math.round(a.scrollLeft), lastIn: last.right <= box.right + 1 }; });
+  let s = await st(); assert(s.more && s.arrow && !s.lastIn && s.left === 0, 'at the start: ' + JSON.stringify(s));
+  await p.evaluate(() => { const a = document.querySelector('.demo-acts'); a.scrollLeft = a.scrollWidth; }); await p.waitForTimeout(300);
+  s = await st(); assert(!s.more && !s.arrow && s.lastIn && s.left > 100, 'at the end: ' + JSON.stringify(s));
+  await p.evaluate(() => { document.querySelector('.demo-acts').scrollLeft = 0; }); await p.waitForTimeout(200);
+  await p.evaluate(() => document.querySelectorAll('.demo-acts input')[3].click());
+  await p.waitForFunction(() => { const a = document.querySelector('.demo-acts'), r = a.querySelectorAll('label')[3].getBoundingClientRect(), b = a.getBoundingClientRect(); return r.left >= b.left && r.right <= b.right - 44; }, null, { timeout: 5000 });
+  await done(p);
+});
+
 await test('only the settings that matter are shown, and a picture can be made again with new ones', async () => {
   const p = await page('/png-to-jpg/');
   const png = await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 900; c.height = 600; const x = c.getContext('2d'); for (let i = 0; i < 900; i += 6) { x.fillStyle = `hsl(${i} 70% ${30 + i % 40}%)`; x.fillRect(i, 0, 6, 600); } return c.toDataURL('image/png').split(',')[1]; });
@@ -1265,7 +1330,7 @@ await test('Excel to JSON writes a date as the day it is, and Word to Markdown k
   let p = await page('/'); await p.setInputFiles('#fileInput', { name: 'd.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XL.write(wb, { type: 'buffer', bookType: 'xlsx' }) });
   await p.click('#targetRow .tgt:text-is("JSON")'); const j = JSON.parse((await saveFirst(p)).buf.toString()); assert(j[0].Dag === '2026-10-01', 'date: ' + j[0].Dag); await done(p);
   p = await page('/'); await p.setInputFiles('#fileInput', { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Title</h1><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table><script>document.title="x"</script>') });
-  await p.click('#targetRow .tgt:text-is("MD")'); const md = (await saveFirst(p)).buf.toString(); assert(/^# Title/m.test(md) && /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|/.test(md) && !/document/.test(md), 'markdown: ' + md); await done(p);
+  await p.click('#targetRow .tgt:text-is("Markdown")'); const md = (await saveFirst(p)).buf.toString(); assert(/^# Title/m.test(md) && /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|/.test(md) && !/document/.test(md), 'markdown: ' + md); await done(p);
 });
 
 await test('a flattened form is a clean file, and edited details leave no old copy behind', async () => {
@@ -1305,7 +1370,7 @@ await test('on a turned page, header, page number, added text and a signature al
 await test('a corrected line in a letter stays at the left margin, and text typed with a backslash makes a working Wi-Fi code', async () => {
   const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
   ['This first line of the letter runs all the way from the left margin to the right one, as most do.', 'So does the second line of the same paragraph, which is just as long as the first one was here.', 'And the third line of the paragraph is again a full line of text between the same two margins.'].forEach((t, i) => pg.drawText(t, { x: 72, y: 700 - i * 16, size: 10.6, font: f }));
-  let p = await page('/edit-pdf/'); await p.setInputFiles('#fileInput', file('letter.pdf', Buffer.from(await d.save()))); await p.waitForSelector('.ed-thumb img'); await p.click('.ed-thumb'); await p.waitForSelector('#edEditText'); await p.waitForTimeout(600);
+  let p = await page('/edit-pdf/'); await p.setInputFiles('#fileInput', file('letter.pdf', Buffer.from(await d.save()))); await p.waitForSelector('#edEditText', { timeout: 30000 }); await p.waitForTimeout(600);
   await p.click('#edEditText'); await p.waitForSelector('.ed-run'); await p.locator('.ed-run').nth(1).click(); await p.locator('.ed-edit').fill('Short now.'); await p.keyboard.press('Enter');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]), it = (await pdfItems(await readFile(await dl.path()))).find(i => i.str.includes('Short now'));
   assert(it && Math.abs(it.transform[4] - 72) < 1.5, 'the short line starts at x = ' + (it && it.transform[4])); await done(p);
