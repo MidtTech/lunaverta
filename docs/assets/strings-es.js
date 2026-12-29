@@ -801,6 +801,7 @@ window.LV_STR.es = {
   'find.noneFound': 'No se encontró ninguno',
   'find.scanning': 'Revisando el PDF…',
   'find.pick': 'Haz clic en una sugerencia de arriba o busca una palabra.',
+  'find.noText': 'Este PDF es un escaneo, así que no hay texto que encontrar. Arrastra un recuadro sobre lo que quieras quitar, o haz primero que el PDF permita buscar (OCR) y ábrelo aquí de nuevo.',
   'find.removeSave.one': 'Eliminar 1 y guardar nueva versión',
   'find.removeSave.other': 'Eliminar {n} y guardar nueva versión',
   'find.markOn': 'Se eliminará: {text}. Haz clic para conservarlo.',

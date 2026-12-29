@@ -783,6 +783,7 @@ window.LV_STR.de = {
   'find.noneFound': 'Keine gefunden',
   'find.scanning': 'PDF wird durchsucht…',
   'find.pick': 'Klicke oben auf einen Vorschlag oder suche nach einem Wort.',
+  'find.noText': 'Dieses PDF ist ein Scan, deshalb gibt es keinen Text zu finden. Ziehe einen Kasten über das, was entfernt werden soll, oder mache das PDF zuerst durchsuchbar (OCR) und öffne es hier erneut.',
   'find.removeSave.one': '1 entfernen und neue Version speichern',
   'find.removeSave.other': '{n} entfernen und neue Version speichern',
   'find.markOn': 'Wird entfernt: {text}. Klicken, um es zu behalten.',

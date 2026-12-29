@@ -783,6 +783,7 @@ window.LV_STR.no = {
   'find.noneFound': 'Ingen funnet',
   'find.scanning': 'Går gjennom PDF-en…',
   'find.pick': 'Klikk på et forslag ovenfor, eller søk etter et ord.',
+  'find.noText': 'Denne PDF-en er skannet, så det finnes ingen tekst å finne. Dra en firkant over det som skal fjernes, eller gjør PDF-en søkbar (OCR) først og åpne den her igjen.',
   'find.removeSave.one': 'Fjern 1 og lagre ny versjon',
   'find.removeSave.other': 'Fjern {n} og lagre ny versjon',
   'find.markOn': 'Fjernes: {text}. Klikk for å beholde.',

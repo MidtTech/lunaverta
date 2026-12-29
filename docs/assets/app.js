@@ -622,7 +622,8 @@ async function readDoc(file) {
 // the PDF as an image, with an invisible text layer on top so the PDF can still
 // be searched and copied from.
 const PAGE_QUALITY = { best: { scale: 2, jpeg: .92 }, small: { scale: 1.35, jpeg: .72 } }; // about 190 / 130 dpi
-const WIN_ANSI = /[^\x20-\x7e\xa0-\xff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac]/g;
+// Every character the PDF standard fonts can write (Windows Western European): also French \u0153, \u201e, \u2122 and the like.
+const WIN_ANSI = /[^\x20-\x7e\xa0-\xff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013\u2014\u2018\u2019\u201a\u201c\u201d\u201e\u2020\u2021\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]/g;
 function wordBoxes(section) {
   const top = section.getBoundingClientRect(), out = [];
   const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
@@ -982,7 +983,7 @@ async function sheetsToPDF(wb, title) {
   let doc = null;
   const names = wb.SheetNames.filter(n => wb.Sheets[n] && wb.Sheets[n]['!ref']);
   for (const name of names) {
-    let rows = sheetRows(localNumbers(wb.Sheets[name])).map(r => r.map(v => String(v ?? '').replace(WIN_ANSI, '?')));
+    let rows = sheetRows(localNumbers(wb.Sheets[name])).map(r => r.map(v => String(v ?? '').replace(/\s*[\r\n]+\s*/g, ' ').replace(WIN_ANSI, '?'))); // a line break inside a cell becomes a space
     while (rows.length && rows[rows.length - 1].every(v => !v.trim())) rows.pop();
     if (!rows.length) continue;
     let cols = Math.max(...rows.map(r => r.length));

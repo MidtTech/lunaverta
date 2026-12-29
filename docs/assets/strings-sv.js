@@ -783,6 +783,7 @@ window.LV_STR.sv = {
   'find.noneFound': 'Inga hittades',
   'find.scanning': 'Går igenom PDF:en…',
   'find.pick': 'Klicka på ett förslag ovan eller sök efter ett ord.',
+  'find.noText': 'Den här PDF:en är skannad, så det finns ingen text att hitta. Dra en ruta över det som ska tas bort, eller gör PDF:en sökbar (OCR) först och öppna den här igen.',
   'find.removeSave.one': 'Ta bort 1 och spara ny version',
   'find.removeSave.other': 'Ta bort {n} och spara ny version',
   'find.markOn': 'Tas bort: {text}. Klicka för att behålla.',

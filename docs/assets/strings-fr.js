@@ -801,6 +801,7 @@ window.LV_STR.fr = {
   'find.noneFound': 'Aucun trouvé',
   'find.scanning': 'Examen du PDF…',
   'find.pick': 'Cliquez sur une suggestion ci-dessus ou recherchez un mot.',
+  'find.noText': 'Ce PDF est un scan : il ne contient aucun texte à trouver. Tracez un cadre sur ce qu\'il faut retirer, ou rendez d\'abord le PDF interrogeable (OCR) et rouvrez-le ici.',
   'find.removeSave.one': 'Supprimer 1 et enregistrer une nouvelle version',
   'find.removeSave.other': 'Supprimer {n} et enregistrer une nouvelle version',
   'find.markOn': 'Sera supprimé : {text}. Cliquez pour le garder.',
