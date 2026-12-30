@@ -1203,15 +1203,22 @@ await test('"Open with LunaVerta" in a Danish browser keeps the PDF (no jump to 
 });
 
 // ---------- the front page and the working screen ----------
-await test('Premium says it is coming soon, and nothing more, in every language', async () => {
-  const SOON = { '/': 'Coming soon', '/da/': 'Kommer snart', '/sv/': 'Kommer snart', '/no/': 'Kommer snart', '/de/': 'Kommt bald', '/es/': null, '/fr/': null };
-  for (const [path, text] of Object.entries(SOON)) {
-    const p = await page(path);
+await test('Premium says it is coming soon and offers one thing, a ready-made e-mail asking to be told, in every language', async () => {
+  const SOON = { '/': ['Coming soon', 'Tell me when Premium is ready', 'write to me when'], '/da/': ['Kommer snart', 'Giv mig besked, når Premium er klar', 'Skriv til mig, når'], '/sv/': ['Kommer snart', 'Meddela mig', 'Skriv till mig'], '/no/': ['Kommer snart', 'Gi meg beskjed', 'Skriv til meg'], '/de/': ['Kommt bald', 'Bescheid', 'schreib mir'], '/es/': [null, 'Avísame', 'Escríbeme'], '/fr/': [null, 'Prévenez-moi', 'Écrivez-moi'] };
+  for (const [path, [text, link, mail]] of Object.entries(SOON)) {
+    const p = await page(path), sent = []; p.on('request', r => { if (!r.url().startsWith(BASE)) sent.push(r.url()); });
     assert(!(await p.isVisible('.soon p')), 'note shown before the click on ' + path);
     await p.click('.soon summary');
     const said = (await p.innerText('.soon p')).trim();
     assert(said && said.length < 25 && (!text || said === text), `${path} says "${said}"`);
-    assert(!(await p.$('.soon a, .soon button')) && new URL(p.url()).pathname === path, 'Premium leads somewhere on ' + path);
+    // one link and nothing else: no price, no page, no form
+    assert((await p.$$('.soon a, .soon button, .soon input')).length === 1, 'more than the one link on ' + path);
+    const a = p.locator('.soon [data-notify]'); assert((await a.innerText()).includes(link), `${path} offers "${await a.innerText()}"`);
+    assert(await p.evaluate(() => { const r = document.querySelector('.soon-box').getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; }), 'the note is wider than the window on ' + path);
+    await a.evaluate(el => el.addEventListener('click', e => e.preventDefault())); await a.click();
+    const href = decodeURIComponent(await a.getAttribute('href'));
+    assert(href.startsWith('mailto:lee@midttech.com?subject=LunaVerta Premium') && href.includes(mail), 'the e-mail on ' + path + ': ' + href);
+    assert(new URL(p.url()).pathname === path && !sent.length, 'Premium leads somewhere or sends something on ' + path);
     await p.keyboard.press('Escape'); assert(!(await p.isVisible('.soon p')), 'Escape does not close the note');
     await done(p);
   }

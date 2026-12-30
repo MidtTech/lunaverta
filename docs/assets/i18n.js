@@ -127,6 +127,11 @@ document.addEventListener('click', e => {
   const body = t('report.body').replace('{url}', location.href.split('#')[0]).replace('{ua}', navigator.userAgent).replace('{v}', v);
   a.href = 'mailto:lee@midttech.com?subject=' + encodeURIComponent(t('report.subject')) + '&body=' + encodeURIComponent(body);
 });
+// "Tell me when Premium is ready": a ready-made e-mail in the page's language. The page itself sends nothing.
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('[data-notify]'); if (!a) return;
+  a.href = 'mailto:lee@midttech.com?subject=' + encodeURIComponent(t('premium.mailSubject')) + '&body=' + encodeURIComponent(t('premium.mailBody'));
+});
 window.LV = { t, apply, setLang, get lang() { return lang; } };
 const start = () => apply();
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
