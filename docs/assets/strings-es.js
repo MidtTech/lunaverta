@@ -450,7 +450,7 @@ window.LV_STR.es = {
   'mk.title': 'Añadir un porcentaje a los precios',
   'beta': 'Beta',
   'mk.bewareH': 'Revisa bien las cifras antes de enviarlo',
-  'mk.beware': 'Esto es una beta. Los proveedores maquetan sus documentos de muchas formas y LunaVerta puede leer mal un importe. Revisa cada línea y las sumas en la página, y corrígelas a mano si hace falta, antes de enviar el presupuesto a un cliente.',
+  'mk.beware': 'Los proveedores maquetan sus documentos de muchas formas. LunaVerta avisa si una suma no cuadra, pero repasa las líneas y las sumas en la página antes de enviar el presupuesto a un cliente.',
   'mk.intro': 'Escribe un porcentaje para todas las líneas o uno distinto por línea (−5 para un descuento). El subtotal, el IVA y el total se recalculan.',
   'mk.all': 'Mismo % en todas las líneas',
   'mk.allGo': 'Aplicar a todas',

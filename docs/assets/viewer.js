@@ -121,7 +121,7 @@ function tools(locked) {
   $('#vwTools').innerHTML = locked !== null && locked !== undefined
     ? `${b('vwMore', 'vw.more')}${b('vwClose', 'vw.close', 'ghost')}`
     : `<span class="vw-zoom"><button type="button" class="ed-ico" id="vwOut" aria-label="${esc(T('vw.zoomOut'))}" title="${esc(T('vw.zoomOut'))}">−</button><button type="button" class="vw-zoomv" id="vwFit" title="${esc(T('vw.fit'))}">${Math.round(V.zoom * 100)} %</button><button type="button" class="ed-ico" id="vwIn" aria-label="${esc(T('vw.zoomIn'))}" title="${esc(T('vw.zoomIn'))}">+</button></span>
-      ${b('vwEdit', 'vw.edit', 'primary')}${b('vwSign', 'vw.sign')}${V.forms ? b('vwFill', 'vw.fill') : ''}${b('vwRedact', 'vw.redact')}${b('vwMarkup', 'mk.btn', '', ` <span class="beta">${esc(T('beta'))}</span>`)}${b('vwPrint', 'vw.print')}${b('vwMore', 'vw.more')}${b('vwClose', 'vw.close', 'ghost')}`;
+      ${b('vwEdit', 'vw.edit', 'primary')}${b('vwSign', 'vw.sign')}${V.forms ? b('vwFill', 'vw.fill') : ''}${b('vwRedact', 'vw.redact')}${b('vwMarkup', 'mk.btn', '', ``)}${b('vwPrint', 'vw.print')}${b('vwMore', 'vw.more')}${b('vwClose', 'vw.close', 'ghost')}`;
   const on = (id, fn) => { const x = document.getElementById(id); if (x) x.onclick = fn; };
   on('vwClose', () => closeTab(V.id));
   on('vwMore', () => { const f = V.file; closeTab(V.id); if (tabs.length) hide(); app().openTools([f]); });

@@ -450,7 +450,7 @@ window.LV_STR.fr = {
   'mk.title': 'Ajouter un pourcentage aux prix',
   'beta': 'Bêta',
   'mk.bewareH': 'Revérifiez les chiffres avant d\'envoyer',
-  'mk.beware': 'Ceci est une bêta. Les fournisseurs présentent leurs documents de façons très diverses, et LunaVerta peut mal lire un montant. Vérifiez chaque ligne et les sommes sur la page, et corrigez à la main si besoin, avant d\'envoyer le devis à un client.',
+  'mk.beware': 'Les fournisseurs présentent leurs documents de façons très diverses. LunaVerta signale une somme qui ne tombe pas juste, mais relisez les lignes et les sommes sur la page avant d\'envoyer le devis à un client.',
   'mk.intro': 'Saisissez un pourcentage pour toutes les lignes, ou un différent par ligne (−5 pour une remise). Le sous-total, la TVA et le total sont recalculés.',
   'mk.all': 'Même % sur toutes les lignes',
   'mk.allGo': 'Appliquer à toutes',

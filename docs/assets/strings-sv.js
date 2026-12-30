@@ -445,7 +445,7 @@ window.LV_STR.sv = {
   'mk.title': 'Lägg procent på priserna',
   'beta': 'Beta',
   'mk.bewareH': 'Dubbelkolla siffrorna innan du skickar',
-  'mk.beware': 'Det här är en beta. Leverantörer lägger upp sina dokument på många sätt, och LunaVerta kan läsa ett belopp fel. Gå igenom varje rad och summorna på sidan, och rätta för hand vid behov, innan offerten går till en kund.',
+  'mk.beware': 'Leverantörer lägger upp sina dokument på många sätt. LunaVerta säger till om en summa inte går ihop, men gå igenom raderna och summorna på sidan innan offerten går till en kund.',
   'mk.intro': 'Skriv en procentsats för alla rader, eller olika per rad (−5 för rabatt). Delsumma, moms och total räknas om.',
   'mk.all': 'Samma % på alla rader',
   'mk.allGo': 'Använd på alla',

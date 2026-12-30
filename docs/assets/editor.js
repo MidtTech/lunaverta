@@ -122,7 +122,7 @@ async function thumb(pg) {
 }
 function renderGrid() {
   S.view = 'grid';
-  $('#edTools').innerHTML = `${undoHTML()}<button class="btn sm" type="button" id="edAdd">${esc(T('ed.addPages'))}</button><button class="btn sm" type="button" id="edReverse">${esc(T('ed.reverse'))}</button><button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))} <span class="beta">${esc(T('beta'))}</span></button><button class="btn sm" type="button" id="edFind">${ICON.search}<span>${esc(T('ed.find'))}</span></button><span class="ed-hint">${esc(T('ed.gridHint'))}</span>`;
+  $('#edTools').innerHTML = `${undoHTML()}<button class="btn sm" type="button" id="edAdd">${esc(T('ed.addPages'))}</button><button class="btn sm" type="button" id="edReverse">${esc(T('ed.reverse'))}</button><button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))}</button><button class="btn sm" type="button" id="edFind">${ICON.search}<span>${esc(T('ed.find'))}</span></button><span class="ed-hint">${esc(T('ed.gridHint'))}</span>`;
   $('#edAdd').onclick = () => $('#edAddInput').click();
   // Reverse the order of the pages, e.g. a stack that was scanned upside down (undo brings it back)
   $('#edReverse').onclick = () => { S.pages.reverse(); S.dirty = true; renderGrid(); };
@@ -254,7 +254,7 @@ function pageTools() {
     <span class="ed-group ed-group-find" role="group" aria-label="${esc(T('grp.privacy'))}" data-label="${esc(T('grp.privacy'))}">
       <button class="btn sm${findOn() ? ' primary' : ''}" type="button" id="edFind" aria-pressed="${findOn()}" title="${esc(T('tip.find'))}">${ICON.search}<span>${esc(T('ed.find'))}</span></button>
     </span>
-    <button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))} <span class="beta">${esc(T('beta'))}</span></button>
+    <button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))}</button>
     <span class="ed-hint" id="edPageHint"></span>`;
   $('#edBack').onclick = showGrid;
   setTimeout(maybeTour, 400);
@@ -1602,7 +1602,7 @@ function mkRoles(scan, res) {
 async function mkReview(st) {
   const d = document.createElement('dialog');
   d.className = 'pw-dialog mk-review';
-  d.innerHTML = `<div class="mk-rv-top"><h2>${esc(T('mk.rvTitle'))} <span class="beta">${esc(T('beta'))}</span></h2><span class="mk-rv-hint" id="mkRvHint"></span></div>
+  d.innerHTML = `<div class="mk-rv-top"><h2>${esc(T('mk.rvTitle'))}</h2><span class="mk-rv-hint" id="mkRvHint"></span></div>
     <div class="mk-rv-body"><div class="mk-rv-pages" id="mkRvPages"></div><div class="mk-rv-side" id="mkRvSide"></div></div>`;
   document.body.appendChild(d);
   let fixing = st.mine.length > 0;
@@ -1715,7 +1715,7 @@ async function mkDialog(st) {
     : `<tr><td class="mk-desc" title="${esc(b.label)}">${esc(b.label)}</td><td class="mk-num">${esc(fmt(b.total.v, b.total))}</td><td class="mk-pct"><input type="text" inputmode="decimal" data-i="${i}" aria-label="${esc(T('mk.pctFor', { name: b.label.slice(0, 40) }))}" placeholder="0"> %</td><td class="mk-unit">${mkUnit(b.rows[0]) ? `<input type="text" inputmode="decimal" data-u="${i}" aria-label="${esc(T('mk.unitFor', { name: b.label.slice(0, 40) }))}" placeholder="${esc(fmt(mkUnit(b.rows[0]).v, mkUnit(b.rows[0])))}">` : ''}</td><td class="mk-num mk-new" data-new="${i}"></td></tr>`;
   const canKeep = st.mine.length && st.found.keys.length;
   d.innerHTML = `<form method="dialog">
-    <h2>${esc(T('mk.title'))} <span class="beta">${esc(T('beta'))}</span>${st.mine.length ? ` <span class="mk-mine">${esc(T('mk.mineN', { n: st.mine.length }))}</span>` : ''}</h2>
+    <h2>${esc(T('mk.title'))}${st.mine.length ? ` <span class="mk-mine">${esc(T('mk.mineN', { n: st.mine.length }))}</span>` : ''}</h2>
     <div class="mk-beware" role="note"><strong>${esc(T('mk.bewareH'))}</strong> ${esc(T('mk.beware'))}</div>
     <div class="mk-mode" role="radiogroup" aria-label="${esc(T('mk.how'))}">
       <label><input type="radio" name="mkMode" value="each" checked> <span><b>${esc(T('mk.each'))}</b>${esc(T('mk.eachD'))}</span></label>

@@ -445,7 +445,7 @@ window.LV_STR.de = {
   'mk.title': 'Prozent auf die Preise',
   'beta': 'Beta',
   'mk.bewareH': 'Prüfe die Zahlen genau, bevor du es verschickst',
-  'mk.beware': 'Das ist eine Beta. Lieferanten gestalten ihre Dokumente sehr unterschiedlich, und LunaVerta kann einen Betrag falsch lesen. Prüfe jede Position und die Summen auf der Seite und korrigiere sie bei Bedarf von Hand, bevor das Angebot an einen Kunden geht.',
+  'mk.beware': 'Lieferanten gestalten ihre Dokumente sehr unterschiedlich. LunaVerta meldet, wenn eine Summe nicht aufgeht. Sieh dir trotzdem die Positionen und Summen auf der Seite an, bevor das Angebot an einen Kunden geht.',
   'mk.intro': 'Gib einen Prozentsatz für alle Positionen ein, oder pro Position einen eigenen (−5 für Rabatt). Zwischensumme, MwSt. und Gesamtsumme werden neu berechnet.',
   'mk.all': 'Gleicher % für alle Positionen',
   'mk.allGo': 'Für alle',

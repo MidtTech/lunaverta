@@ -445,7 +445,7 @@ window.LV_STR.no = {
   'mk.title': 'Legg prosent på prisene',
   'beta': 'Beta',
   'mk.bewareH': 'Dobbeltsjekk tallene før du sender',
-  'mk.beware': 'Dette er en beta. Leverandører setter opp dokumentene sine på mange måter, og LunaVerta kan lese et beløp feil. Se over hver linje og summene på siden, og rett eventuelt for hånd, før tilbudet går til en kunde.',
+  'mk.beware': 'Leverandører setter opp dokumentene sine på mange måter. LunaVerta sier fra hvis en sum ikke går opp, men se over linjene og summene på siden før tilbudet går til en kunde.',
   'mk.intro': 'Skriv én prosent for alle linjer, eller en ulik per linje (−5 for rabatt). Delsum, mva og total regnes ut på nytt.',
   'mk.all': 'Samme % på alle linjer',
   'mk.allGo': 'Bruk på alle',
