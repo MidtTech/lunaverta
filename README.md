@@ -65,7 +65,8 @@ LunaVerta is a folder of static files. To run it on your own server or intranet,
 docs/                 the website (GitHub Pages). The pages, sitemap and .min files in it
                       are made by the build and are not kept in git
   assets/app.js       converters and the main interface
-  assets/editor.js    the PDF editor, Remove sensitive and Add % to prices
+  assets/editor.js    the PDF editor and Remove sensitive
+  assets/pdf-prices.js  Add % to prices (part of the editor, fetched when it is first opened)
   assets/pdf-text.js  reads and rewrites the text in a PDF page's own drawing commands
   assets/viewer.js    the PDF reader the installed app opens files in
   assets/pdf-excel.js PDF to Excel: finds the rows and columns, and the window to adjust them

@@ -3895,7 +3895,7 @@ if (PRESET === 'qr') openQR().catch(e => toast(e.message));
 
 // The PDF editor (editor.js) uses these.
 window.LVApp = {
-  T, esc, lib, VENDOR, PDF_OPTS, viewRect, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, pdfjsDoc, ocrRead, askOptions,
+  T, esc, lib, loadPart, VENDOR, PDF_OPTS, viewRect, WIN_ANSI, base, toast: (m, ok, blob) => toast(m, ok, blob), reportError, qpdf, tidyPDF, pickTarget, writeTo, download, loadPdfBytes, pdfjsDoc, ocrRead, askOptions,
   openTools(files) { const added = addFiles(files); afterAdd(added); },
   addResult(srcName, target, outs, saved) { const j = newJob(srcName, target); j.srcLabel = 'PDF'; j.saved = !!saved; finishJob(j, outs).catch(e => failJob(j, e)); }
 };

@@ -383,6 +383,18 @@ await test('the PDF editor is fetched only when needed, and still opens from the
   await done(p);
 });
 
+await test('Add % to prices is a file of its own: fetched when the tool is opened, not when a PDF is just corrected', async () => {
+  const p = await page('/da/rediger-pdf/'); const got = []; p.on('request', r => { if (/assets\/pdf-prices(\.min)?\.js/.test(r.url())) got.push(r.url()); });
+  await p.setInputFiles('#fileInput', join(ROOT, 'samples', 'tilbud.pdf'));
+  await p.waitForSelector('#edEditText', { timeout: 30000 }); await p.waitForTimeout(600);
+  // an ordinary correction of a line of text does not need it
+  await p.click('#edEditText'); await p.waitForSelector('.ed-run'); await p.locator('.ed-run').first().click(); await p.locator('.ed-edit').fill('Nordlys Byg'); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
+  assert(!got.length, 'fetched before the tool was opened: ' + got.join(', '));
+  await p.click('#edMarkup'); await p.waitForSelector('.mk-review #mkRvYes', { timeout: 30000 });
+  assert(got.length === 1, 'fetched ' + got.length + ' times');
+  await done(p);
+});
+
 await test('an error offers a report to copy or email, and sends nothing by itself', async () => {
   const p = await page('/'); const out = []; p.on('request', r => { if (!r.url().startsWith(BASE)) out.push(r.url()); });
   await p.evaluate(() => setTimeout(() => { throw new Error('Smoke test error'); }, 0)); await p.waitForSelector('#errPill.show');
