@@ -1,6 +1,6 @@
-// LunaVerta interface texts in French. Loaded after strings.js on the French pages
-// (/fr/); anything missing here falls back to English.
-window.LV_STR.fr = {
+// LunaVerta interface texts in French. Loaded on the French pages (/fr/), which load no other
+// language: every text must be here (the build and the tests stop if one is missing).
+(window.LV_STR = window.LV_STR || {}).fr = {
   'title': 'LunaVerta · Convertisseur de fichiers privé',
   'tag': 'Déposez des fichiers, choisissez un format dans l\'anneau et enregistrez le résultat. Tout est converti sur votre propre appareil.',
   'nav.tools': 'Outils',

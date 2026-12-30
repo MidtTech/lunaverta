@@ -18,12 +18,20 @@ Object.assign(GUIDE_INDEX, GUIDE_INDEX_EXTRA);
 for (const [L, texts] of Object.entries(GUIDE_TEXT)) for (const g of GUIDES) { if (!texts[g.id]) throw new Error(`${L}: no guide ${g.id}`); g[L] = texts[g.id]; }
 
 // Extra languages: page texts in scripts/lang/<code>.mjs, interface texts in docs/assets/strings-<code>.js
+// (English and Danish have their page texts in site-content.mjs, and their interface texts in strings.js and strings-da.js)
 const EXTRA = [];
 for (const f of readdirSync('scripts/lang').filter(f => f.endsWith('.mjs')).sort()) EXTRA.push((await import('./lang/' + f)).default);
 const ctx = { window: {} };
-vm.runInNewContext(readFileSync('docs/assets/strings.js', 'utf8'), ctx);
-for (const x of EXTRA) vm.runInNewContext(readFileSync(`docs/assets/strings-${x.code}.js`, 'utf8'), ctx);
+// A page loads the interface texts of its own language only: strings.js is English, strings-<code>.js the others.
+const stringsFile = code => `strings${code === 'en' ? '' : '-' + code}.js`;
+const stringsTag = code => `<script src="/assets/${stringsFile(code)}"></script>`;
+for (const code of ['en', 'da', ...EXTRA.map(x => x.code)]) vm.runInNewContext(readFileSync('docs/assets/' + stringsFile(code), 'utf8'), ctx);
 const STR = ctx.window.LV_STR;
+// So every language must hold every text: nothing is built (or published) with one missing.
+for (const code of Object.keys(STR)) {
+  const missing = Object.keys(STR.en).filter(k => !(k in STR[code]));
+  if (missing.length) throw new Error(`${stringsFile(code)} lacks ${missing.length} text(s): ${missing.slice(0, 8).join(', ')}`);
+}
 // Language facts: name in its own language, the code shown in the switch, Open Graph locale and date format
 const META = {
   en: { name: 'English', og: 'en_GB' },
@@ -232,7 +240,7 @@ function render(lang, page) {
     ALTERNATES: [...LANGS.map(L => `<link rel="alternate" hreflang="${L}" href="${page.alts[L]}">`), `<link rel="alternate" hreflang="x-default" href="${page.alts.en}">`].join('\n'),
     OG_IMAGE: ogFor(lang, page.tool ? page.tool.slug[lang] : 'home'),
     OG_LOCALE: META[lang].og, OG_LOCALE_ALT: LANGS.filter(L => L !== lang).map(L => META[L].og).join('">\n<meta property="og:locale:alternate" content="'),
-    LANG_MENU: langMenu(lang, page), LANG_STRINGS: extra(lang) ? `\n<script src="/assets/strings-${lang}.js"></script>` : '',
+    LANG_MENU: langMenu(lang, page), LANG_STRINGS: stringsTag(lang),
     JSONLD: jsonLd(lang, page, faq.items).replace(/</g, '\\u003c'),
     HERO: hero, HERO_CLASS: page.tool ? 'hero-tool' : 'hero-home', HERO_SIDE: page.tool ? howtoSection(lang, page.tool) : `      ${demoSection(lang, path)}`, WORK_H: esc(page.tool ? page.tool[lang].name : t(lang, 'work.h')),
     TOOL: page.tool ? page.tool.id : '', PRESET: preset, MODE: (page.tool && page.tool.mode) || '', DOCK_HINT: preset === 'qr' ? links : dock + links, // the QR page has a form there instead (openQR in app.js)
@@ -271,7 +279,7 @@ function guideHtml(lang, g, main, ld, script = '', cls = 'guide') {
     JSONLD: JSON.stringify({ '@context': 'https://schema.org', '@graph': [org, ...ld] }).replace(/</g, '\\u003c'),
     COFFEE: '', GUIDES_URL: gPath(lang), BUSINESS_URL: path(lang, BUSINESS[lang].slug), VERSION: '{{VERSION}}', BUILD_DATE: '{{BUILD_DATE}}'
   };
-  const html = `${headPart}<body>\n<a class="skip" href="#main" data-i18n="skip">Skip to content</a>\n${headerPart}\n  <main class="prose ${cls}" id="main" tabindex="-1">\n${main}\n  </main>\n${footerPart}\n</div>\n<script src="/assets/strings.js"></script>${extra(lang) ? `\n<script src="/assets/strings-${lang}.js"></script>` : ''}\n<script src="/assets/i18n.js"></script>${script}\n</body>\n</html>\n`;
+  const html = `${headPart}<body>\n<a class="skip" href="#main" data-i18n="skip">Skip to content</a>\n${headerPart}\n  <main class="prose ${cls}" id="main" tabindex="-1">\n${main}\n  </main>\n${footerPart}\n</div>\n${stringsTag(lang)}\n<script src="/assets/i18n.js"></script>${script}\n</body>\n</html>\n`;
   return fillTexts(html.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vals ? vals[k] : m)), lang);
 }
 const guidePages = [];

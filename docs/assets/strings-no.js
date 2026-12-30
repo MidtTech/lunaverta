@@ -1,6 +1,6 @@
-// LunaVerta interface texts in Norwegian (bokmål). Loaded after strings.js on the
-// Norwegian pages (/no/); anything missing here falls back to English.
-window.LV_STR.no = {
+// LunaVerta interface texts in Norwegian. Loaded on the Norwegian pages (/no/), which load no other
+// language: every text must be here (the build and the tests stop if one is missing).
+(window.LV_STR = window.LV_STR || {}).no = {
   'title': 'LunaVerta · Privat filkonvertering',
   'tag': 'Slipp filer, velg et format i ringen og lagre resultatet. Alt konverteres på din egen enhet.',
   'nav.tools': 'Verktøy',

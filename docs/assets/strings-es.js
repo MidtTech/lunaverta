@@ -1,6 +1,6 @@
-// LunaVerta interface texts in Spanish. Loaded after strings.js on the Spanish pages
-// (/es/); anything missing here falls back to English.
-window.LV_STR.es = {
+// LunaVerta interface texts in Spanish. Loaded on the Spanish pages (/es/), which load no other
+// language: every text must be here (the build and the tests stop if one is missing).
+(window.LV_STR = window.LV_STR || {}).es = {
   'title': 'LunaVerta · Conversor de archivos privado',
   'tag': 'Suelta archivos, elige un formato en el anillo y guarda el resultado. Todo se convierte en tu propio dispositivo.',
   'nav.tools': 'Herramientas',

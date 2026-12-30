@@ -4,10 +4,13 @@
 // swap their texts in place.
 (() => {
 'use strict';
-const STR = window.LV_STR;
+// Always use the secure address: a visit over plain http:// is sent on to https://.
+if (location.protocol === 'http:' && /(^|\.)lunaverta\.com$/.test(location.hostname)) location.replace('https://' + location.host + location.pathname + location.search + location.hash);
+const STR = window.LV_STR || {};
 
 const KEY = 'lunaverta-lang';
-// Every language the site has pages in. A page only loads its own language's texts (plus English).
+// Every language the site has pages in. A page loads the texts of its own language only (strings.js is English,
+// strings-<code>.js the others); the pages that change language in place (privacy, licences) load them all.
 const SUPPORTED = ['en', 'da', 'sv', 'no', 'de', 'es', 'fr'];
 const browserLang = l => (/^(nb|nn|no)\b/i.test(l) ? 'no' : l.slice(0, 2).toLowerCase());
 function detect() {
@@ -17,6 +20,14 @@ function detect() {
   return 'en';
 }
 const pageLang = STR[document.documentElement.dataset.pageLang] ? document.documentElement.dataset.pageLang : null;
+// The texts of a language this page does not hold: its file (strings-<code>.js) is fetched from beside this page's own.
+const texts = l => STR[l] ? Promise.resolve(true) : new Promise(done => {
+  const own = document.querySelector('script[src*="assets/strings"]'), s = document.createElement('script');
+  if (!own) return done(false);
+  s.src = own.src.replace(/strings(-[a-z]{2})?((?:\.min)?\.js)/, `strings${l === 'en' ? '' : '-' + l}$2`);
+  s.onload = () => done(!!STR[l]); s.onerror = () => done(false); setTimeout(() => done(!!STR[l]), 1500);
+  document.head.appendChild(s);
+});
 // The other language's address, on whatever host this page is served from.
 const altUrl = l => { const a = document.querySelector(`link[rel="alternate"][hreflang="${l}"]`); return a ? new URL(a.href).pathname : null; };
 // Pages without a fixed language (privacy, licences) only have English and Danish texts.
@@ -39,20 +50,24 @@ if (pageLang === 'en') {
     launchQueue.setConsumer(p => {
       if (p && p.files && p.files.length) {
         decided = true;
-        window.LV_LAUNCH.params = p;
-        if (STR[want]) { lang = want; const now = () => { apply(); document.dispatchEvent(new CustomEvent('lv-lang', { detail: want })); }; document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', now) : now(); }
-        document.dispatchEvent(new CustomEvent('lv-launch', { detail: p }));
+        // this page holds English only: the visitor's language is fetched first (it waits a second and a half at most)
+        texts(want).then(ok => {
+          if (ok) { lang = want; const now = () => { apply(); document.dispatchEvent(new CustomEvent('lv-lang', { detail: want })); }; document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', now) : now(); }
+          window.LV_LAUNCH.params = p;
+          document.dispatchEvent(new CustomEvent('lv-launch', { detail: p }));
+        });
       } else go();
     });
     setTimeout(go, 400); // a plain start of the app (no file)
   } else if (jump) location.replace(altUrl(want));
 }
 
+// A text in the page's language. English, where the page holds it too, fills in for a text that is missing.
 function t(key, vars) {
-  const d = STR[lang] || STR.en;
+  const en = STR.en || {}, d = STR[lang] || en;
   let s;
-  if (vars && typeof vars.n === 'number') s = d[key + (vars.n === 1 ? '.one' : '.other')] ?? STR.en[key + (vars.n === 1 ? '.one' : '.other')];
-  if (s === undefined) s = d[key] ?? STR.en[key] ?? key;
+  if (vars && typeof vars.n === 'number') s = d[key + (vars.n === 1 ? '.one' : '.other')] ?? en[key + (vars.n === 1 ? '.one' : '.other')];
+  if (s === undefined) s = d[key] ?? en[key] ?? key;
   return vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : s;
 }
 
@@ -60,7 +75,7 @@ function t(key, vars) {
 // data-i18n-attr="attr:key;attr:key". Blocks with data-lang show for one language.
 function apply(root = document) {
   document.documentElement.lang = lang;
-  const has = k => k in (STR[lang] || {}) || k in STR.en;
+  const has = k => k in (STR[lang] || {}) || k in (STR.en || {});
   const tx = k => (has(k) ? t(k) : null);
   // A missing text keeps what the page already says rather than showing its key.
   root.querySelectorAll('[data-i18n]').forEach(el => { const s = tx(el.dataset.i18n); if (s !== null) el.textContent = s; });

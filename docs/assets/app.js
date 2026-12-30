@@ -3667,6 +3667,7 @@ function isKnownMessage(msg) {
   }
   return knownMsgs.some(r => r.test(msg));
 }
+document.addEventListener('lv-lang', () => { knownMsgs = null; }); // a language fetched later brings its own messages
 function reportError(err, where) {
   const e = err instanceof Error ? err : new Error(String((err && err.message) || err || 'Unknown error'));
   if (/^(AbortError|NotAllowedError)$/.test(e.name)) return; // a closed Save as window is not an error

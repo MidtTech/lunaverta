@@ -167,6 +167,23 @@ await test('every language has its own texts and a menu with all languages', asy
   await done(p);
 });
 
+await test('a page fetches the texts of its own language only', async () => {
+  for (const [path, want] of [['/', 'en'], ['/da/', 'da'], ['/de/', 'de'], ['/edit-pdf/', 'en'], ['/da/rediger-pdf/', 'da'], ['/da/guide/', 'da'], ['/fr/', 'fr']]) {
+    const p = await page('/'); const got = []; p.on('request', r => { const m = /assets\/strings(?:-([a-z]{2}))?(?:\.min)?\.js/.exec(r.url()); if (m) got.push(m[1] || 'en'); });
+    await p.goto(BASE + path); await p.waitForTimeout(300);
+    assert(got.sort().join() === want, `${path} fetched the texts of: ${got.join()}`);
+    assert((await p.evaluate(() => Object.keys(window.LV_STR).sort().join())) === want, `${path} holds: ` + await p.evaluate(() => Object.keys(window.LV_STR).join()));
+    // nothing on the page is left as a key or in the wrong language
+    const word = { en: 'Choose files', da: 'Vælg filer', de: 'Dateien wählen', fr: 'Choisir des fichiers' }[want];
+    if (await p.locator('#btnChoose').count()) assert((await p.locator('#btnChoose').innerText()).trim() === word, `${path}: choose button says ` + await p.locator('#btnChoose').innerText());
+    await done(p);
+  }
+  // privacy changes language in place, so it holds them all
+  const p = await page('/privacy.html');
+  assert((await p.evaluate(() => Object.keys(window.LV_STR).length)) === 7, 'privacy.html should hold all seven languages');
+  await done(p);
+});
+
 // OCR in each language: a "scan" (a picture of text, no text layer) is read back with the right letters.
 const SCANS = [
   ['sv', '/sv/gor-pdf-sokbar/', 'Kära kund, fakturan för måndag är betald. Tack för köpet och välkommen åter.', ['Kära', 'måndag', 'köpet', 'välkommen']],
@@ -1106,7 +1123,7 @@ await test('Add % to prices: a unit price typed in the dialog or corrected after
 await test('every language has every interface text, with the same {placeholders} as English', async () => {
   const { runInNewContext } = await import('node:vm');
   const ctx = { window: {} };
-  for (const f of ['strings', 'strings-sv', 'strings-no', 'strings-de', 'strings-es', 'strings-fr']) runInNewContext(await readFile(join(ROOT, 'assets', f + '.js'), 'utf8'), ctx);
+  for (const f of ['strings', 'strings-da', 'strings-sv', 'strings-no', 'strings-de', 'strings-es', 'strings-fr']) runInNewContext(await readFile(join(ROOT, 'assets', f + '.js'), 'utf8'), ctx);
   const S = ctx.window.LV_STR, en = S.en, holes = s => [...String(s).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join();
   const problems = [];
   for (const L of ['da', 'sv', 'no', 'de', 'es', 'fr']) for (const k of Object.keys(en)) {
@@ -1174,6 +1191,8 @@ await test('"Open with LunaVerta" in a Danish browser keeps the PDF (no jump to 
   await p.waitForSelector('#viewer .vw-page canvas', { timeout: 30000 });
   assert(new URL(p.url()).pathname === '/', 'jumped to ' + p.url());
   assert(/Rediger/.test(await p.innerText('#vwTools')), 'viewer not in Danish: ' + await p.innerText('#vwTools'));
+  // "/" holds English only: the Danish texts were fetched for this, and the page itself is in Danish too
+  assert(await p.evaluate(() => !!window.LV_STR.da && document.documentElement.lang === 'da'), 'Danish texts not fetched in place');
   await done(p);
   p = await launch(false);
   await p.waitForURL(/\/da\/$/, { timeout: 5000 });

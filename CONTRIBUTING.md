@@ -4,7 +4,7 @@ Thanks for helping. A few things keep LunaVerta what it is:
 
 - **Nothing leaves the device.** No change may send file contents, file names or usage data anywhere. No analytics, no third-party scripts, fonts or CDNs. Libraries are self-hosted in `docs/vendor` and copied there by `scripts/vendor.mjs`.
 - **No framework, no backend.** Plain HTML, CSS and JavaScript, served as static files.
-- **Every language at once.** Interface texts live in `docs/assets/strings.js` (English and Danish) and `docs/assets/strings-<code>.js`. A new text needs a key in every language file; missing keys fall back to English.
+- **Every language at once.** Interface texts live in `docs/assets/strings.js` (English) and `docs/assets/strings-<code>.js` (one file per language; a page loads its own language only, so the build stops if a text is missing in one of them). A new text needs a key in every language file.
 
 ## Reporting a problem
 

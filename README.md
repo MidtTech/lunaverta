@@ -70,7 +70,8 @@ docs/                 the website (GitHub Pages). The pages, sitemap and .min fi
   assets/pdf-text.js  reads and rewrites the text in a PDF page's own drawing commands
   assets/viewer.js    the PDF reader the installed app opens files in
   assets/pdf-excel.js PDF to Excel: finds the rows and columns, and the window to adjust them
-  assets/strings*.js  interface texts, one file per language
+  assets/strings*.js  interface texts, one file per language (strings.js is English);
+                      a page loads its own language only
 src/template.html     the page template
 src/static/           hand-written pages (privacy, licenses, 404) and the service worker
 .github/workflows/    builds and publishes the site on every push to main

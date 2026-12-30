@@ -1,6 +1,6 @@
-// LunaVerta interface texts in German. Loaded after strings.js on the German pages
-// (/de/); anything missing here falls back to English.
-window.LV_STR.de = {
+// LunaVerta interface texts in German. Loaded on the German pages (/de/), which load no other
+// language: every text must be here (the build and the tests stop if one is missing).
+(window.LV_STR = window.LV_STR || {}).de = {
   'title': 'LunaVerta · Privater Dateikonverter',
   'tag': 'Dateien ablegen, im Ring ein Format wählen, Ergebnis speichern. Alles wird auf deinem eigenen Gerät umgewandelt.',
   'nav.tools': 'Werkzeuge',
