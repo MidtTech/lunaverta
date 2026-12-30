@@ -3085,7 +3085,7 @@ async function save(opt) {
   btn.disabled = true; btn.textContent = T('ed.saving');
   try {
     await app().lib('pdflib');
-    const { PDFDocument, StandardFonts, degrees, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, rgb } = PDFLib;
+    const { StandardFonts, degrees, PDFTextField, PDFCheckBox, PDFRadioGroup, PDFDropdown, PDFOptionList, rgb } = PDFLib;
     const libs = [];
     for (const d of S.docs) {
       libs.push(await app().loadPdfBytes(new Uint8Array(await d.file.arrayBuffer())));

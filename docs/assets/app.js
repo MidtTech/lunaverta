@@ -2082,106 +2082,106 @@ async function editImage(file, s) {
   const name = `${b}-${crop ? 'cropped' : resized ? 'resized' : 'small'}.${fmt}`;
   return [{ name, blob: out.blob, noteKey: out.blob.size < file.size ? 'im.smaller' : undefined, noteVars: { p: Math.round((1 - out.blob.size / file.size) * 100) } }];
 }
-function askImage(files) {
-  return new Promise(async resolve => {
-    if (!files.length) return resolve(null);
-    const mode = (document.querySelector('main[data-mode]') || {}).dataset?.mode || '';
-    const one = files.length === 1, first = files[0];
-    let pic;
-    try { pic = await decodeImage(first); } catch (e) { toast(e.message); return resolve(null); }
-    const { img, w, h } = pic;
-    const s = { size: mode === 'resize' ? '0.5' : 'orig', width: Math.round(w / 2), format: 'same', quality: mode === 'compress' ? 0.7 : 0.82 };
-    let crop = { x: 0, y: 0, w, h }, aspect = null;
-    const d = document.createElement('dialog');
-    d.className = 'pw-dialog img-dialog';
-    const opt = (v, t, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
-    d.innerHTML = `<form method="dialog">
-      <h2>${esc(T('im.title'))}</h2>
-      <div class="im-stage"><canvas class="im-pic"></canvas>${one ? '<div class="im-box"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>' : ''}</div>
-      ${one ? `<div class="im-row im-crop"><span class="im-lbl">${esc(T('im.crop'))}</span>
-        <button type="button" data-a="0" aria-pressed="true">${esc(T('im.whole'))}</button><button type="button" data-a="free" aria-pressed="false">${esc(T('im.free'))}</button><button type="button" data-a="1" aria-pressed="false">${esc(T('im.square'))}</button><button type="button" data-a="1.3333" aria-pressed="false">4:3</button><button type="button" data-a="1.7778" aria-pressed="false">16:9</button></div>
-        <p class="pw-note im-hint" hidden>${esc(T('im.cropHint'))}</p>` : `<p class="pw-note">${esc(T('im.cropOne', { n: files.length }))}</p>`}
-      <div class="im-grid">
-        <label>${esc(T('im.size'))}<select name="size">${opt('orig', T('im.orig'), s.size === 'orig')}${opt('0.75', '75 %')}${opt('0.5', '50 %', s.size === '0.5')}${opt('0.25', '25 %')}${opt('w', T('im.custom'))}</select></label>
-        <label class="im-w" hidden>${esc(T('im.width'))}<input name="width" type="number" min="16" max="20000" inputmode="numeric" value="${s.width}"></label>
-        <label>${esc(T('im.format'))}<select name="format">${opt('same', T('im.same'), true)}${opt('jpg', 'JPG')}${opt('png', 'PNG')}${opt('webp', 'WebP')}</select></label>
-        <label class="im-q">${esc(T('im.quality'))} <output>${Math.round(s.quality * 100)} %</output><input name="quality" type="range" min="10" max="100" step="5" value="${Math.round(s.quality * 100)}"></label>
-      </div>
-      <p class="im-est" aria-live="polite"></p>
-      <div class="pw-btns"><button type="button" class="btn sm" value="cancel">${esc(T('pw.cancel'))}</button><button type="submit" class="btn sm primary" value="ok">${esc(T('im.ok'))}</button></div>
-    </form>`;
-    document.body.appendChild(d);
-    const f = d.querySelector('form'), cv = d.querySelector('.im-pic'), box = d.querySelector('.im-box'), est = d.querySelector('.im-est');
-    // the preview: the picture scaled to fit the dialog
-    // (sized once the dialog is open, from the room it really has, so the frame lines up with the picture)
-    let k = 1;
-    const sizePreview = () => {
-      const room = f.clientWidth - parseFloat(getComputedStyle(f).paddingLeft) - parseFloat(getComputedStyle(f).paddingRight);
-      k = Math.min(room / w, Math.min(340, window.innerHeight * 0.38) / h, 1);
-      cv.width = Math.round(w * k); cv.height = Math.round(h * k);
-      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-    };
-    const drawBox = () => {
-      if (!box) return;
-      box.hidden = aspect === null;
-      Object.assign(box.style, { left: crop.x * k + 'px', top: crop.y * k + 'px', width: crop.w * k + 'px', height: crop.h * k + 'px' });
-    };
-    const setAspect = a => {
-      aspect = a === '0' ? null : a === 'free' ? 'free' : +a;
-      d.querySelectorAll('[data-a]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === a)));
-      d.querySelector('.im-hint').hidden = aspect === null;
-      if (aspect === null) crop = { x: 0, y: 0, w, h };
-      else if (aspect !== 'free') { // the biggest frame of that shape, centred
-        let cw = w, ch = Math.round(w / aspect); if (ch > h) { ch = h; cw = Math.round(h * aspect); }
-        crop = { x: Math.round((w - cw) / 2), y: Math.round((h - ch) / 2), w: cw, h: ch };
-      } else crop = { x: Math.round(w * .1), y: Math.round(h * .1), w: Math.round(w * .8), h: Math.round(h * .8) };
-      drawBox(); later();
-    };
-    d.querySelectorAll('[data-a]').forEach(b => b.onclick = () => setAspect(b.dataset.a));
-    // drag the frame, or a corner to resize it (keeping the shape when one is chosen)
-    if (box) {
-      let drag = null;
-      box.addEventListener('pointerdown', e => {
-        e.preventDefault(); box.setPointerCapture(e.pointerId);
-        drag = { c: e.target.dataset.c || 'move', x: e.clientX, y: e.clientY, r: { ...crop } };
-      });
-      box.addEventListener('pointermove', e => {
-        if (!drag) return;
-        const dx = (e.clientX - drag.x) / k, dy = (e.clientY - drag.y) / k, r = drag.r, min = Math.max(16, Math.min(w, h) * 0.05);
-        let { x, y, w: cw, h: ch } = r;
-        if (drag.c === 'move') { x = Math.min(Math.max(0, r.x + dx), w - cw); y = Math.min(Math.max(0, r.y + dy), h - ch); }
-        else {
-          const left = drag.c.includes('w'), top = drag.c.includes('n');
-          cw = Math.max(min, r.w + (left ? -dx : dx)); ch = Math.max(min, r.h + (top ? -dy : dy));
-          if (typeof aspect === 'number') { if (Math.abs(dx) > Math.abs(dy)) ch = cw / aspect; else cw = ch * aspect; }
-          const maxW2 = left ? r.x + r.w : w - r.x, maxH2 = top ? r.y + r.h : h - r.y;
-          if (cw > maxW2) { cw = maxW2; if (typeof aspect === 'number') ch = cw / aspect; }
-          if (ch > maxH2) { ch = maxH2; if (typeof aspect === 'number') cw = ch * aspect; }
-          x = left ? r.x + r.w - cw : r.x; y = top ? r.y + r.h - ch : r.y;
-        }
-        crop = { x: Math.round(x), y: Math.round(y), w: Math.round(cw), h: Math.round(ch) }; drawBox();
-      });
-      const up = () => { if (drag) { drag = null; later(); } };
-      box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
-    }
-    // the size estimate, worked out on the first picture
-    let timer = 0, seq = 0;
-    const read = () => { s.size = f.size.value; s.width = +f.width.value || s.width; s.format = f.format.value; s.quality = +f.quality.value / 100;
-      d.querySelector('.im-w').hidden = s.size !== 'w';
-      const fmt = s.format === 'same' ? sameFormat(first) : s.format;
-      d.querySelector('.im-q').hidden = fmt === 'png'; d.querySelector('.im-q output').textContent = Math.round(s.quality * 100) + ' %'; };
-    const later = () => { read(); clearTimeout(timer); timer = setTimeout(async () => {
-      const my = ++seq, fmt = s.format === 'same' ? sameFormat(first) : s.format;
-      try { const r = await renderEdited(img, w, h, s, aspect === null ? null : crop, fmt); if (my === seq) est.textContent = T('im.est', { size: fmtSize(r.blob.size), was: fmtSize(first.size), w: r.w, h: r.h }); } catch (e) { est.textContent = ''; }
-    }, 250); };
-    f.addEventListener('input', later); f.addEventListener('change', later);
-    d.querySelector('[value="cancel"]').onclick = () => d.close();
-    let answer = null;
-    f.onsubmit = e => { e.preventDefault(); read(); answer = { ...s, crop: one && aspect !== null ? crop : null, cropFile: first }; d.close(); };
-    d.addEventListener('close', () => { d.remove(); resolve(answer); });
-    d.showModal(); sizePreview(); drawBox(); later();
-    if (mode === 'crop' && one) setAspect('free');
-  });
+// (an ordinary async function: an error while the window is built is reported, not swallowed with the window left hanging)
+async function askImage(files) {
+  if (!files.length) return null;
+  const mode = (document.querySelector('main[data-mode]') || {}).dataset?.mode || '';
+  const one = files.length === 1, first = files[0];
+  let pic;
+  try { pic = await decodeImage(first); } catch (e) { toast(e.message); return null; }
+  const { img, w, h } = pic;
+  const s = { size: mode === 'resize' ? '0.5' : 'orig', width: Math.round(w / 2), format: 'same', quality: mode === 'compress' ? 0.7 : 0.82 };
+  let crop = { x: 0, y: 0, w, h }, aspect = null;
+  const d = document.createElement('dialog');
+  d.className = 'pw-dialog img-dialog';
+  const opt = (v, t, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
+  d.innerHTML = `<form method="dialog">
+    <h2>${esc(T('im.title'))}</h2>
+    <div class="im-stage"><canvas class="im-pic"></canvas>${one ? '<div class="im-box"><i data-c="nw"></i><i data-c="ne"></i><i data-c="sw"></i><i data-c="se"></i></div>' : ''}</div>
+    ${one ? `<div class="im-row im-crop"><span class="im-lbl">${esc(T('im.crop'))}</span>
+      <button type="button" data-a="0" aria-pressed="true">${esc(T('im.whole'))}</button><button type="button" data-a="free" aria-pressed="false">${esc(T('im.free'))}</button><button type="button" data-a="1" aria-pressed="false">${esc(T('im.square'))}</button><button type="button" data-a="1.3333" aria-pressed="false">4:3</button><button type="button" data-a="1.7778" aria-pressed="false">16:9</button></div>
+      <p class="pw-note im-hint" hidden>${esc(T('im.cropHint'))}</p>` : `<p class="pw-note">${esc(T('im.cropOne', { n: files.length }))}</p>`}
+    <div class="im-grid">
+      <label>${esc(T('im.size'))}<select name="size">${opt('orig', T('im.orig'), s.size === 'orig')}${opt('0.75', '75 %')}${opt('0.5', '50 %', s.size === '0.5')}${opt('0.25', '25 %')}${opt('w', T('im.custom'))}</select></label>
+      <label class="im-w" hidden>${esc(T('im.width'))}<input name="width" type="number" min="16" max="20000" inputmode="numeric" value="${s.width}"></label>
+      <label>${esc(T('im.format'))}<select name="format">${opt('same', T('im.same'), true)}${opt('jpg', 'JPG')}${opt('png', 'PNG')}${opt('webp', 'WebP')}</select></label>
+      <label class="im-q">${esc(T('im.quality'))} <output>${Math.round(s.quality * 100)} %</output><input name="quality" type="range" min="10" max="100" step="5" value="${Math.round(s.quality * 100)}"></label>
+    </div>
+    <p class="im-est" aria-live="polite"></p>
+    <div class="pw-btns"><button type="button" class="btn sm" value="cancel">${esc(T('pw.cancel'))}</button><button type="submit" class="btn sm primary" value="ok">${esc(T('im.ok'))}</button></div>
+  </form>`;
+  document.body.appendChild(d);
+  const f = d.querySelector('form'), cv = d.querySelector('.im-pic'), box = d.querySelector('.im-box'), est = d.querySelector('.im-est');
+  // the preview: the picture scaled to fit the dialog
+  // (sized once the dialog is open, from the room it really has, so the frame lines up with the picture)
+  let k = 1;
+  const sizePreview = () => {
+    const room = f.clientWidth - parseFloat(getComputedStyle(f).paddingLeft) - parseFloat(getComputedStyle(f).paddingRight);
+    k = Math.min(room / w, Math.min(340, window.innerHeight * 0.38) / h, 1);
+    cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  };
+  const drawBox = () => {
+    if (!box) return;
+    box.hidden = aspect === null;
+    Object.assign(box.style, { left: crop.x * k + 'px', top: crop.y * k + 'px', width: crop.w * k + 'px', height: crop.h * k + 'px' });
+  };
+  const setAspect = a => {
+    aspect = a === '0' ? null : a === 'free' ? 'free' : +a;
+    d.querySelectorAll('[data-a]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === a)));
+    d.querySelector('.im-hint').hidden = aspect === null;
+    if (aspect === null) crop = { x: 0, y: 0, w, h };
+    else if (aspect !== 'free') { // the biggest frame of that shape, centred
+      let cw = w, ch = Math.round(w / aspect); if (ch > h) { ch = h; cw = Math.round(h * aspect); }
+      crop = { x: Math.round((w - cw) / 2), y: Math.round((h - ch) / 2), w: cw, h: ch };
+    } else crop = { x: Math.round(w * .1), y: Math.round(h * .1), w: Math.round(w * .8), h: Math.round(h * .8) };
+    drawBox(); later();
+  };
+  d.querySelectorAll('[data-a]').forEach(b => b.onclick = () => setAspect(b.dataset.a));
+  // drag the frame, or a corner to resize it (keeping the shape when one is chosen)
+  if (box) {
+    let drag = null;
+    box.addEventListener('pointerdown', e => {
+      e.preventDefault(); box.setPointerCapture(e.pointerId);
+      drag = { c: e.target.dataset.c || 'move', x: e.clientX, y: e.clientY, r: { ...crop } };
+    });
+    box.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const dx = (e.clientX - drag.x) / k, dy = (e.clientY - drag.y) / k, r = drag.r, min = Math.max(16, Math.min(w, h) * 0.05);
+      let { x, y, w: cw, h: ch } = r;
+      if (drag.c === 'move') { x = Math.min(Math.max(0, r.x + dx), w - cw); y = Math.min(Math.max(0, r.y + dy), h - ch); }
+      else {
+        const left = drag.c.includes('w'), top = drag.c.includes('n');
+        cw = Math.max(min, r.w + (left ? -dx : dx)); ch = Math.max(min, r.h + (top ? -dy : dy));
+        if (typeof aspect === 'number') { if (Math.abs(dx) > Math.abs(dy)) ch = cw / aspect; else cw = ch * aspect; }
+        const maxW2 = left ? r.x + r.w : w - r.x, maxH2 = top ? r.y + r.h : h - r.y;
+        if (cw > maxW2) { cw = maxW2; if (typeof aspect === 'number') ch = cw / aspect; }
+        if (ch > maxH2) { ch = maxH2; if (typeof aspect === 'number') cw = ch * aspect; }
+        x = left ? r.x + r.w - cw : r.x; y = top ? r.y + r.h - ch : r.y;
+      }
+      crop = { x: Math.round(x), y: Math.round(y), w: Math.round(cw), h: Math.round(ch) }; drawBox();
+    });
+    const up = () => { if (drag) { drag = null; later(); } };
+    box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+  }
+  // the size estimate, worked out on the first picture
+  let timer = 0, seq = 0;
+  const read = () => { s.size = f.size.value; s.width = +f.width.value || s.width; s.format = f.format.value; s.quality = +f.quality.value / 100;
+    d.querySelector('.im-w').hidden = s.size !== 'w';
+    const fmt = s.format === 'same' ? sameFormat(first) : s.format;
+    d.querySelector('.im-q').hidden = fmt === 'png'; d.querySelector('.im-q output').textContent = Math.round(s.quality * 100) + ' %'; };
+  const later = () => { read(); clearTimeout(timer); timer = setTimeout(async () => {
+    const my = ++seq, fmt = s.format === 'same' ? sameFormat(first) : s.format;
+    try { const r = await renderEdited(img, w, h, s, aspect === null ? null : crop, fmt); if (my === seq) est.textContent = T('im.est', { size: fmtSize(r.blob.size), was: fmtSize(first.size), w: r.w, h: r.h }); } catch (e) { est.textContent = ''; }
+  }, 250); };
+  f.addEventListener('input', later); f.addEventListener('change', later);
+  d.querySelector('[value="cancel"]').onclick = () => d.close();
+  let answer = null;
+  f.onsubmit = e => { e.preventDefault(); read(); answer = { ...s, crop: one && aspect !== null ? crop : null, cropFile: first }; d.close(); };
+  const closed = new Promise(resolve => d.addEventListener('close', () => { d.remove(); resolve(answer); }));
+  d.showModal(); sizePreview(); drawBox(); later();
+  if (mode === 'crop' && one) setAspect('free');
+  return closed;
 }
 // ---------- Scan to PDF: photos of paper, straightened and cleaned up ----------
 // Finding the paper: the biggest bright area in a small copy of the photo; its corners are the points
@@ -2587,7 +2587,7 @@ async function pdfToWord(pdf, b, progress) {
     const items = [];
     for (const it of tc.items) {
       if (!it.str || !it.transform) continue;
-      const [a, bb, c, d, e, f] = pdfjsLib.Util.transform(vp1.transform, it.transform);
+      const [, bb, c, d, e, f] = pdfjsLib.Util.transform(vp1.transform, it.transform);
       if (Math.abs(bb) > .01 || Math.abs(c) > .01) continue; // turned text: left out
       const size = Math.abs(d) || Math.abs(it.height) || 10;
       if (!it.str.trim()) { items.push({ space: true, x: e, y: f, w: it.width, size }); continue; }
@@ -3511,17 +3511,13 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && ringState) closeRin
 addEventListener('resize', () => ringState && closeRing());
 
 // ---------- drag and drop: ring at the cursor ----------
-let dragDepth = 0, dragKinds = null;
+let dragDepth = 0;
 const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-function kindsFromDrag(e) {
-  const items = [...(e.dataTransfer.items || [])].filter(i => i.kind === 'file');
-  return items.map(i => kindOfMime(i.type));
-}
 addEventListener('dragenter', e => {
   if (!hasFiles(e)) return;
   e.preventDefault(); dragDepth++;
   // While dragging, the page only shows where to drop; the ring opens after the drop.
-  if (dragDepth === 1) { dragKinds = kindsFromDrag(e); $('dock').classList.add('over'); document.documentElement.dataset.drop = T('drop.here'); document.documentElement.classList.add('dragging-files'); }
+  if (dragDepth === 1) { $('dock').classList.add('over'); document.documentElement.dataset.drop = T('drop.here'); document.documentElement.classList.add('dragging-files'); }
 });
 addEventListener('dragover', e => {
   if (!hasFiles(e)) return;
