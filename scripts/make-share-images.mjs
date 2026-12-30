@@ -1,5 +1,6 @@
 // Makes the share images (Open Graph, 1200×630) for every tool page and guide, in each page's language.
 // Run after changing tool names, guides or the look:  node scripts/make-share-images.mjs
+// After adding a tool or a guide, only the pictures that are not there yet:  NEW=1 node scripts/make-share-images.mjs
 // (uses Playwright's Chromium). Images go to docs/og/<lang>/<slug>.jpg; build-pages.mjs uses them when they exist.
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -56,10 +57,11 @@ for (const g of LOCAL) jobs.push({ L: g.lang, file: `${ROOT}og/${g.lang}/guide-$
 
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1200, height: 630 } });
-for (const j of jobs) {
+const todo = process.env.NEW ? jobs.filter(j => !existsSync(j.file)) : jobs;
+for (const j of todo) {
   mkdirSync(j.file.slice(0, j.file.lastIndexOf('/')), { recursive: true });
   await p.setContent(j.html, { waitUntil: 'load' }); await p.evaluate(() => document.fonts.ready);
   await p.screenshot(j.png ? { path: j.file, type: 'png' } : { path: j.file, type: 'jpeg', quality: 72 });
 }
 await b.close();
-console.log('share images:', jobs.length, existsSync(ROOT + 'og') ? 'in docs/og' : '');
+console.log('share images:', todo.length, existsSync(ROOT + 'og') ? 'in docs/og' : '');

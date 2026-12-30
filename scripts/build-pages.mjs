@@ -90,9 +90,9 @@ ${items.map((it, i) => `      <details${i === 0 ? ' open' : ''}><summary${it.key
 // All tools, grouped by the job they do, most used first, so the list can be scanned.
 const TOOL_GROUPS = [
   ['edit', { en: 'Edit and fill in', da: 'Ret og udfyld' }, ['edit-pdf', 'sign-pdf', 'fill-pdf-form', 'make-fillable-pdf', 'ocr', 'compare-pdf', 'page-numbers', 'pdf-header-footer', 'watermark-pdf', 'edit-pdf-metadata']],
-  ['join', { en: 'Merge, split and compress', da: 'Saml, del og komprimér' }, ['merge-pdf', 'compress-pdf', 'split-pdf', 'extract-pages', 'delete-pages', 'remove-blank-pages', 'rotate-pdf', 'alternate-merge-pdf', 'pdf-booklet', 'crop-pdf', 'greyscale-pdf']],
+  ['join', { en: 'Merge, split and compress', da: 'Saml, del og komprimér' }, ['merge-pdf', 'compress-pdf', 'split-pdf', 'extract-pages', 'delete-pages', 'remove-blank-pages', 'rotate-pdf', 'alternate-merge-pdf', 'pdf-booklet', 'tile-pdf', 'crop-pdf', 'greyscale-pdf']],
   ['safe', { en: 'Remove and protect', da: 'Fjern og beskyt' }, ['redact-pdf', 'remove-prices', 'clean-pdf', 'remove-photo-location', 'protect-pdf', 'unlock-pdf', 'flatten-pdf', 'repair-pdf']],
-  ['docs', { en: 'Convert documents', da: 'Konvertér dokumenter' }, ['pdf-to-excel', 'pdf-to-word', 'pdf-to-jpg', 'word-to-pdf', 'excel-to-pdf', 'pdf-to-png', 'pdf-to-text', 'extract-images-from-pdf', 'powerpoint-to-pdf', 'publisher-to-pdf', 'excel-to-csv', 'csv-to-excel']],
+  ['docs', { en: 'Convert documents', da: 'Konvertér dokumenter' }, ['pdf-to-excel', 'pdf-to-word', 'pdf-to-jpg', 'word-to-pdf', 'excel-to-pdf', 'pdf-to-png', 'pdf-to-text', 'extract-images-from-pdf', 'powerpoint-to-pdf', 'publisher-to-pdf', 'email-to-pdf', 'excel-to-csv', 'csv-to-excel']],
   ['media', { en: 'Images, video and audio', da: 'Billeder, video og lyd' }, ['heic-to-jpg', 'images-to-pdf', 'compress-image', 'scan-to-pdf', 'resize-image', 'crop-image', 'png-to-jpg', 'webp-to-jpg', 'qr-code-generator', 'compress-video', 'video-to-gif', 'video-to-mp3']]
 ];
 { const listed = TOOL_GROUPS.flatMap(g => g[2]), missing = TOOLS.filter(tl => !listed.includes(tl.id)); if (missing.length || listed.length !== TOOLS.length) throw new Error('Tool groups: put every tool in exactly one group. ' + missing.map(x => x.id)); }

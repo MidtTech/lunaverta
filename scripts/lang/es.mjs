@@ -20,6 +20,7 @@ export default {
   "dock": "<strong>Elige archivos o suéltalos en cualquier parte de la página.</strong> Se convierten en {t} al momento, en tu propio dispositivo. Elige tantos como quieras; puedes guardarlos todos en un .zip. No se sube nada.",
   "dockAct": "<strong>Elige archivos o suéltalos en cualquier parte de la página.</strong> Se {d} en tu propio dispositivo. Elige tantos como quieras; puedes guardarlos todos en un .zip. No se sube nada.",
   "dockDo": {
+   "tile": "reparten en hojas para imprimir",
    "vshrink": "hacen más pequeños",
    "shrink": "hacen más pequeños",
    "protect": "bloquean con contraseña",
@@ -821,6 +822,33 @@ export default {
     ]
    ]
   },
+  "email-to-pdf": {
+   "slug": "correo-a-pdf",
+   "name": "Correo a PDF",
+   "title": "Correo a PDF · Guarda .eml y .msg de Outlook como PDF, sin subir archivos",
+   "desc": "Convierte un correo guardado (.eml o .msg de Outlook) en un solo PDF con remitente, fecha, texto y los archivos adjuntos. Gratis y privado: el correo nunca se sube.",
+   "h1": "Convertir un correo a PDF",
+   "lead": "Guarda un correo para el expediente, la contabilidad o la carpeta del cliente como un solo PDF: de quién es y para quién, la fecha, el asunto y el texto, y después los archivos adjuntos. Funciona con archivos .eml y con archivos .msg de Outlook. No se sube nada.",
+   "steps": [
+    "Guarda el correo como archivo: arrástralo desde Outlook a una carpeta, o elige Guardar como en tu programa de correo.",
+    "Elige el archivo .msg o .eml, o suéltalo en la página.",
+    "Guarda el PDF."
+   ],
+   "faq": [
+    [
+     "¿Se incluyen los archivos adjuntos?",
+     "Sí. Los PDF, las imágenes, los archivos de Word, Excel y PowerPoint y los correos adjuntos al correo van después del correo como páginas del mismo PDF. Los archivos que no se pueden convertir en páginas, como un .zip, se nombran en la primera página."
+    ],
+    [
+     "¿El PDF se ve como el correo?",
+     "Se conservan el texto, la negrita, los enlaces, las listas, las tablas con líneas y las imágenes que van dentro del correo. Los colores y el diseño de los boletines no: se escriben como texto normal. Las imágenes que están en internet no se descargan. Los emojis se omiten, y las letras de fuera de los alfabetos de Europa occidental (griego o cirílico, por ejemplo) aparecen como un signo de interrogación."
+    ],
+    [
+     "¿Cómo guardo un correo como archivo?",
+     "En Outlook: arrastra el correo al escritorio o a una carpeta, o elige Guardar como. En Gmail en un ordenador: abre el correo, pulsa los tres puntos y descarga el mensaje."
+    ]
+   ]
+  },
   "make-fillable-pdf": {
    "slug": "crear-pdf-rellenable",
    "name": "Crear un PDF rellenable",
@@ -1283,6 +1311,33 @@ export default {
     [
      "¿Y si el número de páginas no es múltiplo de 4?",
      "Se añaden páginas vacías al final para que el folleto se doble correctamente."
+    ]
+   ]
+  },
+  "tile-pdf": {
+   "slug": "imprimir-pdf-grande-en-a4",
+   "name": "Plano grande en hojas A4",
+   "title": "Imprimir un PDF grande en hojas A4 · Planos y pósteres, sin subir archivos",
+   "desc": "Reparte una página PDF grande, como un plano en A1, en hojas A4 o A3 que puedes imprimir y unir tú mismo, a la misma escala. Gratis y privado, no se sube nada.",
+   "h1": "Imprimir un PDF grande en hojas A4 normales",
+   "lead": "Un plano en A1 no cabe en una impresora de oficina. LunaVerta reparte la página en hojas A4 o A3 que se solapan un poco, para que puedas imprimirlas y unirlas conservando la escala del plano. Una página pequeña también se puede ampliar a póster. No se sube nada.",
+   "steps": [
+    "Elige un PDF o suéltalo en la página.",
+    "Escoge En su tamaño original o Ampliar a póster, y el papel de tu impresora.",
+    "Guarda el PDF e imprímelo al 100 % (\"tamaño real\")."
+   ],
+   "faq": [
+    [
+     "¿Se mantiene la escala del plano?",
+     "Sí, si eliges En su tamaño original e imprimes al 100 % (\"tamaño real\"), no con \"ajustar a la página\". Mide una longitud conocida en la primera hoja antes de imprimir el resto."
+    ],
+    [
+     "¿Cuántas hojas salen?",
+     "Un plano en A1 ocupa 12 hojas A4, un A2 ocupa 8 y un A3 ocupa 4. Una impresora no puede imprimir hasta el borde del papel y las hojas se solapan 8 mm, así que hacen falta más hojas de las que sugieren los tamaños de papel."
+    ],
+    [
+     "¿Cómo uno las hojas?",
+     "La primera hoja muestra dónde va cada hoja numerada. Corta por las pequeñas marcas de las esquinas y coloca cada hoja sobre el borde de la anterior. Una marca indica dónde debe quedar el borde."
     ]
    ]
   },

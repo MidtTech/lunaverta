@@ -736,7 +736,7 @@ await test('the tool search finds tools by other words, and "Show all" opens lon
   const visible = () => p.evaluate(() => [...document.querySelectorAll('.tool-grid li')].filter(li => li.offsetParent).map(li => li.textContent.trim()));
   assert((await visible()).length < 40, 'long groups are not folded');
   for (const b of await p.$$('.tg-more')) await b.click();
-  assert((await visible()).length === 53, 'Show all did not open the group');
+  assert((await visible()).length === 55, 'Show all did not open the group');
   await p.fill('#toolFind', 'signature');
   assert((await visible()).join('|') === 'Underskriv PDF', 'search: ' + (await visible()).join('|'));
   await p.fill('#toolFind', 'zzzz');
@@ -1448,6 +1448,141 @@ await test('a scanned PDF says why nothing was found, and the reader offers Fill
   await p.waitForFunction(() => /scan/i.test(document.querySelector('#edFindStatus').textContent), null, { timeout: 30000 }); await done(p);
   p = await page('/'); await p.evaluate(async b64 => { (await window.LVLoadViewer()).open(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'form.pdf', { type: 'application/pdf' }), { name: 'form.pdf', kind: 'file' }); }, (await readFile(join(FIX, 'form.pdf'))).toString('base64'));
   await p.waitForSelector('#vwFill', { timeout: 30000 }); await done(p);
+});
+
+// ---------- added 30 December 2026: a large page on A4 sheets, and e-mail to PDF ----------
+await test('Large page on A4 sheets: an A1 drawing becomes 12 sheets in its own size, also when the page is stored turned', async () => {
+  const MM = 72 / 25.4, W = 841 * MM, H = 594 * MM;
+  // An A1 drawing lying down, with a word in each corner (named after where it is when the page is shown) and two marks
+  // 200 mm apart. "turn": the same drawing stored standing up and marked "show me turned a quarter", as plotters and scanners do.
+  const drawing = async turn => {
+    const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage(turn ? [H, W] : [W, H]);
+    const put = (word, x, yUp) => pg.drawText(word, turn ? { x: H - yUp, y: x, size: 14, font: f } : { x, y: yUp, size: 14, font: f }); // (x, yUp): on the page as shown
+    put('CORNER-TL', 15 * MM, H - 20 * MM); put('CORNER-TR', W - 45 * MM, H - 20 * MM); put('CORNER-BL', 15 * MM, 15 * MM); put('CORNER-BR', W - 45 * MM, 15 * MM);
+    put('MARK-A', 40 * MM, H - 60 * MM); put('MARK-B', 240 * MM, H - 60 * MM);
+    if (turn) pg.setRotation({ type: 'degrees', angle: 90 });
+    return Buffer.from(await d.save());
+  };
+  const run = async (buf, choose) => {
+    const p = await page('/print-large-pdf-on-a4/'); await p.setInputFiles('#fileInput', file('drawing.pdf', buf));
+    await p.waitForSelector('dialog[open]'); if (choose) await choose(p); await p.click('dialog[open] [value="ok"]');
+    await p.waitForSelector('.row.done, .row.err', { timeout: 60000 });
+    return p;
+  };
+  // what is written inside a page's own edges (every sheet carries the whole drawing and shows a window of it)
+  const onSheet = async (buf, n) => (await pdfItems(buf, n)).filter(it => it.transform[4] >= 0 && it.transform[4] <= 842 && it.transform[5] >= 0 && it.transform[5] <= 596);
+  for (const turn of [false, true]) {
+    const p = await run(await drawing(turn)), out = await saveFirst(p), doc = await PDFDocument.load(out.buf), what = turn ? 'turned page: ' : '';
+    assert(out.name === 'drawing-a4-sheets.pdf', 'name ' + out.name);
+    assert(doc.getPageCount() === 13, what + 'an overview and 12 sheets expected, got ' + doc.getPageCount() + ' pages');
+    for (const pg of doc.getPages()) { const { width, height } = pg.getSize(); assert(Math.abs(width - 841.89) < 1 && Math.abs(height - 595.28) < 1, what + `a sheet is ${Math.round(width)} x ${Math.round(height)}, not A4 on its side`); }
+    // the corners of the drawing are on the corner sheets (3 across, 4 down; page 1 is the overview)
+    for (const [word, pageNo] of [['CORNER-TL', 2], ['CORNER-TR', 4], ['CORNER-BL', 11], ['CORNER-BR', 13]]) assert((await onSheet(out.buf, pageNo)).some(it => it.str === word), what + `${word} is not on page ${pageNo}`);
+    // its own size: 200 mm on the drawing is 200 mm on the sheet
+    const items = await onSheet(out.buf, 2), a = items.find(it => it.str === 'MARK-A'), b = items.find(it => it.str === 'MARK-B');
+    assert(a && b, what + 'the two marks are not both on the first sheet');
+    const mm = Math.hypot(b.transform[4] - a.transform[4], b.transform[5] - a.transform[5]) / MM;
+    assert(Math.abs(mm - 200) < .1 && Math.abs(b.transform[5] - a.transform[5]) < .5, what + `200 mm on the drawing is ${mm.toFixed(2)} mm on the sheet`);
+    assert(/12 sheets/.test(await p.innerText('.row.done')) && /Sheet 1 of 12/.test(await pdfText(out.buf)), what + 'the number of sheets is not said');
+    await done(p);
+  }
+  // an A4 page already fits: nothing is cut, and the message says what to choose instead
+  const a4 = async () => { const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); d.addPage([595.28, 841.89]).drawText('Small page', { x: 60, y: 700, size: 20, font: f }); return Buffer.from(await d.save()); };
+  let p = await run(await a4());
+  assert(/already fits on one sheet/.test(await p.innerText('.row.err .msg')), 'message: ' + await p.innerText('.row'));
+  await p.context().close();
+  // ... and as a poster two sheets wide it becomes an overview and four upright sheets, enlarged
+  p = await run(await a4(), async q => { await q.check('dialog[open] input[name="size"][value="wide"]'); await q.fill('dialog[open] input[name="n"]', '2'); });
+  const poster = await PDFDocument.load((await saveFirst(p)).buf);
+  assert(poster.getPageCount() === 5 && poster.getPage(1).getSize().height > 841, 'poster: ' + poster.getPageCount() + ' pages');
+  await done(p);
+  // a page with nothing drawn on it (a blank page in a set of drawings) gives empty sheets, not an error; the same in Booklet
+  const blank = async () => { const d = await PDFDocument.create(); d.addPage([W, H]); d.addPage([W, H]); return Buffer.from(await d.save()); };
+  p = await run(await blank()); assert((await PDFDocument.load((await saveFirst(p)).buf)).getPageCount() === 26, 'two empty A1 pages should give two overviews and 24 sheets'); await done(p);
+  p = await page('/pdf-booklet/'); await p.setInputFiles('#fileInput', file('blank.pdf', await blank())); await p.waitForSelector('dialog[open]'); await p.click('dialog[open] [value="ok"]');
+  assert((await PDFDocument.load((await saveFirst(p)).buf)).getPageCount() === 2, 'a booklet of two empty pages is one sheet, front and back'); await done(p);
+});
+
+// A mail as mail programs save it (.eml). The picture in the text travels inside the mail; the 1 x 1 picture on the internet
+// is the kind that tells a sender the mail was opened, and must never be fetched.
+const attachedPdf = async () => { const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); d.addPage([595, 842]).drawText('ATTACHED QUOTE 4711', { x: 60, y: 700, size: 20, font: f }); return Buffer.from(await d.save()); };
+await test('E-mail to PDF: an .eml becomes one PDF with who, when, the text, its picture and the attached files, and fetches nothing', async () => {
+  const b64 = b => b.toString('base64').replace(/(.{76})/g, '$1\r\n'), png = await readFile(join(FIX, 'logo.png'));
+  const eml = [
+    'From: =?utf-8?B?' + Buffer.from('Mette Kjærgaard').toString('base64') + '?= <mette@nordlys.example>',
+    'To: =?iso-8859-1?Q?S=F8ren_=D8stergaard?= <soren@example.dk>',
+    'Subject: =?utf-8?Q?Tilbud_p=C3=A5_tag_=E2=80=93?=', ' =?utf-8?Q?_sag_118?=',
+    'Date: Tue, 29 Dec 2026 10:15:00 +0100', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="mix"', '',
+    '--mix', 'Content-Type: multipart/related; boundary="rel"', '',
+    '--rel', 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable', '',
+    '<html><head><style>p{color:red}</style></head><body><div>Hej S=C3=B8ren</div><div><br></div><div>Her er <b>tilbuddet</b> som af=', 'talt.</div>',
+    '<div>Se billedet:</div><div><img src=3D"cid:pic1@nordlys"></div><img src=3D"http://tracker.example/open.gif" width=3D"1" height=3D"1">',
+    '<table><tr><td style=3D"border:1px solid #000">Tagsten</td><td style=3D"border:1px solid #000">48.100,00 kr.</td></tr></table>',
+    '<table><tr><td>Mette</td><td>Tlf. 86 12 34 56 =F0=9F=91=8D</td></tr></table></body></html>', '',
+    '--rel', 'Content-Type: image/png', 'Content-ID: <pic1@nordlys>', 'Content-Disposition: inline; filename="image001.png"', 'Content-Transfer-Encoding: base64', '', b64(png), '--rel--', '',
+    '--mix', 'Content-Type: application/pdf', "Content-Disposition: attachment; filename*=utf-8''Tilbud%20p%C3%A5%20tag.pdf", 'Content-Transfer-Encoding: base64', '', b64(await attachedPdf()),
+    '--mix', 'Content-Type: application/zip; name="tegninger.zip"', 'Content-Disposition: attachment; filename="tegninger.zip"', 'Content-Transfer-Encoding: base64', '', 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', '--mix--', ''
+  ].join('\r\n');
+  const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 }, locale: 'en-GB', timezoneId: 'Europe/Copenhagen' });
+  await ctx.addInitScript(() => { try { localStorage.setItem('lunaverta-ask-where', '0'); localStorage.setItem('lunaverta-welcome', '1'); localStorage.setItem('lunaverta-prep-seen', '1'); localStorage.setItem('lunaverta-tour', '1'); } catch (e) {} });
+  const p = await ctx.newPage(); p.errors = []; p.on('pageerror', e => p.errors.push(e.message));
+  const away = []; p.on('request', r => { if (!r.url().startsWith(BASE) && !/^(data|blob):/.test(r.url())) away.push(r.url()); });
+  await p.goto(BASE + '/email-to-pdf/');
+  await p.setInputFiles('#fileInput', { name: 'tilbud.eml', mimeType: 'message/rfc822', buffer: Buffer.from(eml, 'latin1') });
+  const out = await saveFirst(p), text = (await pdfText(out.buf)).replace(/\s+/g, ' ');
+  assert(out.name === 'tilbud.pdf', 'name ' + out.name);
+  assert((await PDFDocument.load(out.buf)).getPageCount() === 2, 'the mail and the attached PDF should be two pages');
+  for (const want of ['Tilbud på tag – sag 118', 'From: Mette Kjærgaard <mette@nordlys.example>', 'To: Søren Østergaard <soren@example.dk>', '29 December 2026', '10:15', 'Hej Søren', 'Her er tilbuddet som aftalt.', 'Tagsten', '48.100,00 kr.', 'Tlf. 86 12 34 56', 'Attached: Tilbud på tag.pdf', 'Not in this PDF: tegninger.zip', 'ATTACHED QUOTE 4711'])
+    assert(text.includes(want), `"${want}" is not in the PDF: ` + text.slice(0, 400));
+  assert(!/color:red|image001|\?\?/.test(text), 'something that is not text got into the PDF: ' + text.slice(0, 300));
+  assert(/\/Subtype\s*\/Image/.test(out.buf.toString('latin1')), 'the picture in the text is not in the PDF');
+  assert(/tegninger\.zip/.test(await p.innerText('.row.done')), 'the result does not say which file was left out');
+  assert(!away.length, 'the page fetched something from outside: ' + away.join(', '));
+  // a file that is no mail gets a clear message
+  await p.setInputFiles('#fileInput', { name: 'x.eml', mimeType: '', buffer: Buffer.from('%PDF-1.4 not a mail\n\n\u0000\u0001') });
+  await p.waitForSelector('.row.err .msg'); assert(/could not be read as an e-mail/.test(await p.innerText('.row.err .msg')), 'message: ' + await p.innerText('.row.err .msg'));
+  const errs = p.errors; await ctx.close(); assert(!errs.length, 'page errors: ' + errs.join(' | '));
+});
+
+// Outlook's own file (.msg) is a compound file of numbered properties. This one is put together here the way Outlook
+// writes it: subject, sender, one recipient, the text as HTML, the time it was sent and one attached PDF.
+await test('E-mail to PDF: an Outlook .msg gives the same, and Outlook\'s packed text is unpacked', async () => {
+  const XL = require('xlsx'), cfb = XL.CFB.utils.cfb_new(), u = s => Buffer.from(s, 'utf16le'), add = (path, buf) => XL.CFB.utils.cfb_add(cfb, path, buf);
+  const prop = (tag, lo, hi = 0) => { const b = Buffer.alloc(16); b.writeUInt32LE(tag, 0); b.writeUInt32LE(6, 4); b.writeUInt32LE(lo >>> 0, 8); b.writeUInt32LE(hi >>> 0, 12); return b; };
+  const sent = BigInt(Date.UTC(2026, 11, 29, 9, 15) + 11644473600000) * 10000n;
+  add('/__properties_version1.0', Buffer.concat([Buffer.alloc(32), prop(0x00390040, Number(sent & 0xffffffffn), Number(sent >> 32n)), prop(0x3FDE0003, 65001)]));
+  for (const [id, bytes] of [['0002', Buffer.alloc(16)], ['0003', Buffer.from([1, 0x85, 0, 0, 6, 0, 0, 0])], ['0004', Buffer.alloc(4)]]) add(`/__nameid_version1.0/__substg1.0_${id}0102`, bytes); // the list of named properties every .msg has
+  add('/__substg1.0_001A001F', u('IPM.Note')); add('/__substg1.0_0037001F', u('Ordrebekræftelse 55871')); add('/__substg1.0_0C1A001F', u('Lager Træ & Tag'));
+  add('/__substg1.0_0C1F001F', u('/O=EXCHANGELABS/OU=EXCHANGE ADMINISTRATIVE GROUP/CN=RECIPIENTS/CN=LAGER')); add('/__substg1.0_5D01001F', u('lager@trae.example'));
+  add('/__substg1.0_1000001F', u('Vi bekræfter ordre 55871.\r\nLevering: 4. januar.'));
+  add('/__substg1.0_10130102', Buffer.from('<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body><p class="MsoNormal">Vi bekræfter <b>ordre 55871</b>.</p><p class="MsoNormal">Levering: 4. januar.</p></body></html>', 'utf8'));
+  add('/__recip_version1.0_#00000000/__properties_version1.0', Buffer.concat([Buffer.alloc(8), prop(0x0C150003, 1)]));
+  add('/__recip_version1.0_#00000000/__substg1.0_3001001F', u('Mette Kjærgaard')); add('/__recip_version1.0_#00000000/__substg1.0_39FE001F', u('mette@nordlys.example'));
+  add('/__attach_version1.0_#00000000/__properties_version1.0', Buffer.concat([Buffer.alloc(8), prop(0x37050003, 1)]));
+  add('/__attach_version1.0_#00000000/__substg1.0_3707001F', u('ordre-55871.pdf')); add('/__attach_version1.0_#00000000/__substg1.0_37010102', await attachedPdf());
+  const p = await page('/email-to-pdf/');
+  await p.setInputFiles('#fileInput', { name: 'ordre.msg', mimeType: 'application/vnd.ms-outlook', buffer: XL.CFB.write(cfb, { type: 'buffer' }) });
+  const out = await saveFirst(p), text = (await pdfText(out.buf)).replace(/\s+/g, ' ');
+  assert(out.name === 'ordre.pdf' && (await PDFDocument.load(out.buf)).getPageCount() === 2, 'name or pages: ' + out.name);
+  for (const want of ['Ordrebekræftelse 55871', 'From: Lager Træ & Tag <lager@trae.example>', 'To: Mette Kjærgaard <mette@nordlys.example>', '29 December 2026', 'Vi bekræfter', 'ordre 55871', 'Levering: 4. januar.', 'Attached: ordre-55871.pdf', 'ATTACHED QUOTE 4711'])
+    assert(text.includes(want), `"${want}" is not in the PDF: ` + text.slice(0, 400));
+  // Outlook often keeps an HTML mail only as packed RTF with the HTML inside. Packed here the way the format describes:
+  // the first eleven letters as a pointer into the window of common words, the rest letter by letter, then the end mark.
+  const rtf = '{\\rtf1\\ansi\\ansicpg1252\\fromhtml1 \\deff0{\\fonttbl{\\f0\\fswiss Arial;}}{\\*\\htmltag64 <p>}\\htmlrtf \\par\\htmlrtf0 Hej S\\\'f8ren, {\\*\\htmltag84 <b>}\\htmlrtf {\\b \\htmlrtf0 fed\\htmlrtf }\\htmlrtf0 {\\*\\htmltag92 </b>} \\u8211 ? slut{\\*\\htmltag72 </p>}}';
+  const body = [1, 0x00, 0x09]; let w = 207 + 11; // 207 letters are in the window from the start
+  const rest = [...Buffer.from(rtf.slice(11), 'latin1')];
+  for (let i = 0, first = true; i < rest.length || first; first = false) {
+    const group = rest.slice(i, i + (first ? 7 : 8)); i += group.length; w += group.length;
+    if (first) body.push(...group);
+    else if (group.length === 8) body.push(0, ...group);
+    else { body.push(1 << group.length, ...group, (w & 4095) >> 4, ((w & 4095) & 15) << 4); w = -1; }
+  }
+  if (w >= 0) body.push(1, (w & 4095) >> 4, ((w & 4095) & 15) << 4);
+  const head = Buffer.alloc(16); head.writeUInt32LE(body.length + 12, 0); head.writeUInt32LE(rtf.length, 4); head.writeUInt32LE(0x75465a4c, 8);
+  const got = await p.evaluate(async bytes => { const M = await window.LVApp.loadPart('mail', 'LVMail'), r = M.unpackRtf(new Uint8Array(bytes)); return { rtf: r, html: M.htmlFromRtf(r) }; }, [...head, ...body]);
+  assert(got.rtf === rtf, 'unpacked: ' + JSON.stringify(got.rtf).slice(0, 160));
+  assert(got.html === '<p>Hej Søren, <b>fed</b> \u2013 slut</p>', 'HTML taken out of the RTF: ' + JSON.stringify(got.html));
+  await done(p);
 });
 
 await test('the home page works on a phone', async () => {
