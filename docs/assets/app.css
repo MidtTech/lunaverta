@@ -108,8 +108,12 @@ main[tabindex="-1"]:focus { outline: none; }
 .pop { position: relative; }
 .pop summary { list-style: none; }
 .pop summary::-webkit-details-marker { display: none; }
-.soon p { position: absolute; top: calc(100% + 8px); left: 50%; margin: 0; padding: 12px 18px; transform: translateX(-50%); border-radius: 6px; background: #fff; color: #14172b; font-weight: 600; white-space: nowrap; box-shadow: var(--shadow); }
-.soon p::before { content: ""; position: absolute; left: 50%; top: -5px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg); background: #fff; }
+.soon-box { position: absolute; top: calc(100% + 8px); left: 50%; display: grid; gap: 4px; padding: 12px 18px; transform: translateX(-50%); border-radius: 6px; background: #fff; color: #14172b; white-space: nowrap; box-shadow: var(--shadow); }
+.soon p { margin: 0; font-weight: 600; }
+.top-nav .soon-box a { padding: 0; color: #1c2263; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.top-nav .soon-box a:hover { color: #14172b; }
+.top-nav .soon-box a:focus-visible { outline-color: #1c2263; }
+.soon-box::before { content: ""; position: absolute; left: 50%; top: -5px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg); background: #fff; }
 .top-nav .lang-menu summary { display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px 7px 13px; border: 1px solid var(--band-line); border-radius: 5px; font-size: 15px; }
 .lang-menu summary:hover { border-color: #fff; }
 .lang-menu summary svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -133,8 +137,11 @@ main[tabindex="-1"]:focus { outline: none; }
   .top-nav.open { display: flex; }
   .top-nav > * { border-top: 1px solid rgba(255, 255, 255, .16); }
   .top-nav a, .top-nav summary, .top-nav .lang-menu summary { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding: 6px 0; border: 0; border-radius: 0; font-size: 18px; }
-  .soon p { position: static; margin: 0 0 14px; padding: 0; transform: none; background: none; color: var(--sun); box-shadow: none; }
-  .soon p::before { display: none; }
+  .soon-box { position: static; gap: 0; margin: 0 0 8px; padding: 0; transform: none; background: none; color: var(--sun); box-shadow: none; white-space: normal; }
+  .soon-box::before { display: none; }
+  .top-nav .soon-box a { justify-content: flex-start; min-height: 48px; color: #fff; font-size: 17px; }
+  .top-nav .soon-box a:hover { color: #fff; }
+  .top-nav .soon-box a:focus-visible { outline-color: var(--sun); }
   .lang-menu ul { position: static; display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; padding: 0 0 8px; background: none; color: inherit; box-shadow: none; }
   .top-nav .lang-menu a { min-height: 48px; padding: 6px 0; }
   .lang-menu a:hover { background: none; }
