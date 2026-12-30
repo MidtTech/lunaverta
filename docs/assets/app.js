@@ -3379,6 +3379,9 @@ const demoTabs = document.querySelector('.demo-acts');
 if (demoTabs) {
   const more = () => demoTabs.classList.toggle('more', demoTabs.scrollWidth - demoTabs.clientWidth - demoTabs.scrollLeft > 2); // at the very end the fade lies over nothing
   demoTabs.addEventListener('scroll', more, { passive: true }); addEventListener('resize', more); more();
+  // On a phone the quote is folded away until its button is pressed (the style sheet hides it only there).
+  const demoOpen = document.querySelector('.demo-open');
+  if (demoOpen) demoOpen.addEventListener('click', () => { demoOpen.setAttribute('aria-expanded', String(demoOpen.closest('.demo').classList.toggle('open'))); more(); });
   demoTabs.addEventListener('change', e => {
     const tab = e.target.closest('label'); if (!tab || demoTabs.scrollWidth <= demoTabs.clientWidth) return;
     const box = demoTabs.getBoundingClientRect(), r = tab.getBoundingClientRect();

@@ -1220,6 +1220,7 @@ await test('Premium says it is coming soon, and nothing more, in every language'
 await test('the quote on the front page shows what each choice does', async () => {
   const p = await page('/da/');
   const total = () => p.innerText('.q-total dd');
+  assert(!(await p.isVisible('.demo-open')) && await p.isVisible('.q'), 'the quote is folded away on a computer');
   assert(/10\.123,65/.test(await total()), 'with 8 %: ' + await total());
   await p.click('.demo-acts label:has(input[value="price"])');
   assert(!/\d/.test(await p.evaluate(() => [...document.querySelectorAll('.q .am i')].filter(e => getComputedStyle(e).visibility !== 'hidden').map(e => e.textContent).join(''))), 'prices still shown');
@@ -1295,6 +1296,12 @@ await test('the editor opens a short PDF on its first page with the text tools f
 
 await test('the tabs over the quote on a phone: an arrow at the edge while more wait, none at the end, and a chosen tab comes into view', async () => {
   const p = await page('/da/', { viewport: { width: 390, height: 780 } });
+  // on a phone the quote is folded away until its button is pressed, and can be folded away again
+  assert(await p.isVisible('.demo-open') && !(await p.isVisible('.demo-acts')) && !(await p.isVisible('.q')), 'the quote is not folded away on a phone');
+  assert((await p.evaluate(() => document.querySelector('.demo').getBoundingClientRect().height)) < 80, 'the folded quote is tall');
+  await p.click('.demo-open'); assert(await p.isVisible('.q') && await p.getAttribute('.demo-open', 'aria-expanded') === 'true', 'the button does not open the quote');
+  await p.click('.demo-open'); assert(!(await p.isVisible('.q')) && await p.getAttribute('.demo-open', 'aria-expanded') === 'false', 'the button does not fold the quote away');
+  await p.click('.demo-open');
   const st = () => p.evaluate(() => { const a = document.querySelector('.demo-acts'), last = a.querySelector('label:last-of-type').getBoundingClientRect(), box = a.getBoundingClientRect(); return { more: a.classList.contains('more'), arrow: getComputedStyle(a, '::after').color !== 'rgba(0, 0, 0, 0)', left: Math.round(a.scrollLeft), lastIn: last.right <= box.right + 1 }; });
   let s = await st(); assert(s.more && s.arrow && !s.lastIn && s.left === 0, 'at the start: ' + JSON.stringify(s));
   await p.evaluate(() => { const a = document.querySelector('.demo-acts'); a.scrollLeft = a.scrollWidth; }); await p.waitForTimeout(300);
