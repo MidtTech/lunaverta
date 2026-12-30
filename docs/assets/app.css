@@ -1274,7 +1274,7 @@ h2 .beta { font-size: 12px; vertical-align: 3px; }
 .mk-tok.r-unit, .mk-sw.r-unit { border-color: #2f45c9; background: rgba(47,69,201,.22); }
 .mk-tok.r-line, .mk-sw.r-line { border-color: #1e8a50; background: rgba(30,170,90,.28); }
 .mk-tok.r-qty, .mk-sw.r-qty { border-color: #8a90a3; background: rgba(138,144,163,.2); cursor: default; }
-.mk-tok.r-sub, .mk-tok.r-vat, .mk-tok.r-total, .mk-sw.r-sub { border-color: #7b3fe0; background: rgba(123,63,224,.24); }
+.mk-tok.r-sub, .mk-tok.r-vat, .mk-tok.r-total, .mk-tok.r-part, .mk-sw.r-sub { border-color: #7b3fe0; background: rgba(123,63,224,.24); }
 .mk-tok.r-fee, .mk-sw.r-fee { border-color: #e07b00; border-style: dashed; background: rgba(240,140,0,.28); }
 .mk-tok.r-unused, .mk-tok.r-none, .mk-sw.r-unused { border: 2px dashed #9aa1b2; background: transparent; }
 .mk-tok.r-odd { border: 3px dashed #d0261b; background: rgba(220,40,30,.18); }

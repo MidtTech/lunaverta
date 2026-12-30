@@ -479,6 +479,7 @@ window.LV_STR.fr = {
   'mk.role.sub': 'Sous-total',
   'mk.role.vat': 'TVA',
   'mk.role.total': 'Total',
+  'mk.role.part': 'Remise ou supplément en % (suit la somme)',
   'mk.role.none': 'Pas un montant',
   'mk.role.qty': 'Quantité (inchangée)',
   'mk.role.odd': 'Somme qui ne correspond pas',

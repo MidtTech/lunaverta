@@ -474,6 +474,7 @@ window.LV_STR.sv = {
   'mk.role.sub': 'Delsumma',
   'mk.role.vat': 'Moms',
   'mk.role.total': 'Totalt',
+  'mk.role.part': 'Rabatt eller tillägg i % (följer summan)',
   'mk.role.none': 'Inte ett belopp',
   'mk.role.qty': 'Antal (ändras inte)',
   'mk.role.odd': 'Summa som inte stämde',

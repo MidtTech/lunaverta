@@ -474,6 +474,7 @@ window.LV_STR.no = {
   'mk.role.sub': 'Delsum',
   'mk.role.vat': 'Mva',
   'mk.role.total': 'Total',
+  'mk.role.part': 'Rabatt eller tillegg i % (følger summen)',
   'mk.role.none': 'Ikke et beløp',
   'mk.role.qty': 'Antall (endres ikke)',
   'mk.role.odd': 'Sum som ikke passet',

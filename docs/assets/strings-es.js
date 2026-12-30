@@ -479,6 +479,7 @@ window.LV_STR.es = {
   'mk.role.sub': 'Subtotal',
   'mk.role.vat': 'IVA',
   'mk.role.total': 'Total',
+  'mk.role.part': 'Descuento o recargo en % (sigue a la suma)',
   'mk.role.none': 'No es un importe',
   'mk.role.qty': 'Cantidad (no cambia)',
   'mk.role.odd': 'Suma que no cuadra',

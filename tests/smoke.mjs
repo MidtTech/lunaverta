@@ -49,6 +49,8 @@ const file = (name, buffer) => ({ name, mimeType: 'application/pdf', buffer });
 // A short PDF opens in the editor on its first page; the tools for whole pages are in the overview, one button away.
 const allPages = async p => { await p.waitForSelector('#edBack', { timeout: 30000 }); await p.click('#edBack'); await p.waitForSelector('#edReverse'); };
 
+import { FAMILIES, vary, checkQuote } from './quotes.mjs';
+
 // ---------- runner ----------
 const results = [];
 async function test(name, fn) {
@@ -971,38 +973,40 @@ await test('Add % to prices as dækningsgrad: 8 % DG divides each price by 0.92,
   await done(p);
 });
 
-await test('Add % to prices: you can correct what was read (a fee, an unnamed VAT), and it is remembered for the supplier', async () => {
+await test('Add % to prices: you can correct what was read (a fee, a VAT amount at a rate of its own), and it is remembered for the supplier', async () => {
   const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
   const put = (x, y, str, right) => pg.drawText(str, { x: right ? x - f.widthOfTextAtSize(str, 10) : x, y, size: 10, font: f });
   put(40, 800, 'Leverandor Eksempel ApS  CVR 11223344'); put(40, 786, 'ordre@leverandor-eksempel.invalid');
   [[700, 'Lægte 45x95', '10', '50,00', '500,00'], [680, 'Skruer', '2', '100,00', '200,00']].forEach(([y, n, q, u, t]) => { put(40, y, n); put(300, y, q, 1); put(420, y, u, 1); put(540, y, t, 1); });
   put(40, 660, 'Fragt'); put(540, 660, '100,00', 1);
   put(380, 620, 'Subtotal'); put(540, 620, '800,00', 1);
-  put(380, 605, 'Merværdiafgift'); put(540, 605, '200,00', 1);
-  put(380, 590, 'At betale'); put(540, 590, '1.000,00', 1);
+  put(380, 605, 'Afgifter'); put(540, 605, '187,00', 1); // not a known VAT rate of anything on the page
+  put(380, 590, 'At betale'); put(540, 590, '987,00', 1);
   const buf = Buffer.from(await d.save());
   const p = await page('/da/rediger-pdf/');
   await p.setInputFiles('#fileInput', file('ordre.pdf', buf));
   await p.waitForSelector('#edMarkup', { timeout: 30000 }); await p.click('#edMarkup');
   await p.waitForSelector('.mk-review[open] .mk-tok', { timeout: 30000 });
-  assert(/passede ikke/.test(await p.innerText('.mk-rv-side')), 'the unnamed VAT should not fit yet: ' + await p.innerText('.mk-rv-side'));
+  // as read: three lines, a subtotal, "Afgifter" as an amount that is added and stays, and the total of it all
+  assert(/3 linjer/.test(await p.innerText('.mk-rv-side')) && !/passede ikke/.test(await p.innerText('.mk-rv-side')), 'as first read: ' + await p.innerText('.mk-rv-side'));
   await p.click('#mkRvNo');
   await p.click('.mk-tok[title^="100,00: Linjebeløb"]'); await p.click('.mk-rv-menu [data-r="fee"]');
-  await p.click('.mk-tok[title^="200,00: Ikke brugt"]'); await p.click('.mk-rv-menu [data-r="vat"]');
+  await p.click('.mk-tok[title^="187,00: Gebyr"]'); await p.click('.mk-rv-menu [data-r="vat"]');
   assert(/Gebyr, ingen procent/.test(await p.innerText('.mk-rv-mine')), 'corrections: ' + await p.innerText('.mk-rv-mine'));
   await p.click('#mkRvDone');
   await p.waitForSelector('.mk-dialog[open]'); await p.check('input[name="mkBasis"][value="markup"]');
   assert(/2 rettet af dig/.test(await p.innerText('.mk-dialog h2')), 'badge');
   await p.fill('#mkAll', '10');
-  // lines 700 + 10 % = 770, fee 100 stays: subtotal 870, VAT (25 %) 217,50, total 1.087,50
+  // lines 700 + 10 % = 770, fee 100 stays: subtotal 870. The amount pointed out as VAT keeps its share of the
+  // subtotal (187 of 800): 203,36, and the total is 1.073,36
   const sums = await p.innerText('#mkSums');
-  assert(/870,00/.test(sums) && /217,50/.test(sums) && /1\.087,50/.test(sums), 'sums: ' + sums);
+  assert(/870,00/.test(sums) && /203,36/.test(sums) && /1\.073,36/.test(sums), 'sums: ' + sums);
   assert(await p.isChecked('#mkKeep'), 'remember is not ticked');
   await p.click('.mk-dialog [value="ok"]');
   await p.waitForSelector('.ed-edit', { timeout: 15000 });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]);
   const txt = (await pdfText(await readFile(await dl.path()))).replace(/\s+/g, ' ');
-  for (const v of ['550,00', '220,00', '100,00', '870,00', '217,50', '1.087,50']) assert(txt.includes(v), `missing ${v}: ` + txt.slice(0, 400));
+  for (const v of ['550,00', '220,00', '100,00', '870,00', '203,36', '1.073,36']) assert(txt.includes(v), `missing ${v}: ` + txt.slice(0, 400));
   // the next document from the same supplier is read with the corrections
   await p.goto(BASE + '/da/rediger-pdf/');
   await p.setInputFiles('#fileInput', file('ordre2.pdf', buf));
@@ -1011,6 +1015,29 @@ await test('Add % to prices: you can correct what was read (a fee, an unnamed VA
   assert(/2 rettelser fra sidst/.test(await p.innerText('.mk-rv-note')), 'note: ' + await p.innerText('.mk-rv-note'));
   assert(await p.$('.mk-tok.r-fee') && await p.$('.mk-tok.r-vat'), 'remembered roles not used');
   await done(p);
+});
+
+await test('Add % to prices on every kind of supplier document in tests/quotes.mjs: each number in the saved PDF is what it must be', async () => {
+  // Freight and fees between the lines and the VAT, sums in a footer across the page, amounts without a mark between the
+  // thousands, discounts in per cent, prices per 100, German and English papers, lines without VAT, two pages …
+  // Every layout gets 8 % on each line, and every second one also one of the other ways: contribution margin,
+  // a percentage of its own on each line, or the percentage as a line of its own.
+  //   PRICES=10 npm test   also runs every layout with ten sets of random amounts (ONLY="supplier document" for this test alone)
+  const sets = +(process.env.PRICES || 0), wrong = [];
+  const ways = [{ pct: 8, basis: 'markup' }, { pct: 12.5, basis: 'dg' }, { pct: 10, basis: 'markup', mixed: true }, { pct: 8, basis: 'markup', asLine: true }];
+  let docs = 0;
+  for (const [i, [name, written]] of Object.entries(FAMILIES).entries()) for (let k = 0; k <= sets; k++) {
+    const spec = k ? vary(written, k * 7919 + name.length) : written;
+    for (const way of k ? [ways[(i + k) % 4]] : i % 2 ? [ways[0]] : [ways[0], ways[1 + (i / 2) % 3]]) {
+      const plan = { ...way, each: way.mixed ? spec.lines.map((l, j) => [10, 12.5, 0, -5, 3, 20, 7.5][(j + k) % 7]) : null };
+      const p = await page('/da/rediger-pdf/'); let r;
+      try { r = await checkQuote(p, spec, plan); } catch (e) { r = { bad: ['did not get through: ' + e.message.split('\n')[0]], read: '' }; }
+      docs++;
+      if (r.bad.length || p.errors.length) wrong.push(`${name}${k ? ' #' + k : ''} (${way.pct} % ${way.basis}${way.mixed ? ', a % per line' : way.asLine ? ', as a line' : ''}): ${[...r.bad, ...p.errors].slice(0, 3).join(' ; ')}  [read as: ${r.read}]`);
+      await p.context().close();
+    }
+  }
+  assert(!wrong.length, `${wrong.length} of ${docs} documents came out wrong:\n         ` + wrong.slice(0, 8).join('\n         '));
 });
 
 await test('Publisher to PDF: a .pub file becomes a PDF with its pages and searchable text', async () => {
@@ -1105,7 +1132,8 @@ await test('Add % to prices understands order confirmations: discount rows, 3-de
     await done(p); return txt;
   };
   let txt = await run(blockDoc, [8]);
-  for (const v of ['190,51', '88.628,30', '-28.361,05', '-12.505,45', '-5.731,41', '90,34', '42.030,39', '465,216', '-32,00']) assert(txt.includes(v), `block: missing ${v}`);
+  // 32 % of 88.628,30 is 28.361,06; 20,75 % of what is left 12.505,45; 12 % of what is left then 5.731,41; net 42.030,38, per m² 90,35
+  for (const v of ['190,51', '88.628,30', '-28.361,06', '-12.505,45', '-5.731,41', '90,35', '42.030,38', '465,216', '-32,00']) assert(txt.includes(v), `block: missing ${v}: ` + txt.slice(0, 400));
   assert(!txt.includes('38.917,43'), 'block: old net still there');
   txt = await run(vatDoc, [8, 0]);
   for (const v of ['11,867', '12.816,36', '1.080', '1.130,22', '13.946,58', '3.486,65', '17.433,23']) assert(txt.includes(v), `VAT doc: missing ${v}: ` + txt.slice(0, 300));

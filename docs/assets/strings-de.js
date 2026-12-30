@@ -474,6 +474,7 @@ window.LV_STR.de = {
   'mk.role.sub': 'Zwischensumme',
   'mk.role.vat': 'MwSt.',
   'mk.role.total': 'Gesamtsumme',
+  'mk.role.part': 'Rabatt oder Zuschlag in % (folgt der Summe)',
   'mk.role.none': 'Kein Betrag',
   'mk.role.qty': 'Menge (bleibt)',
   'mk.role.odd': 'Summe, die nicht passte',
