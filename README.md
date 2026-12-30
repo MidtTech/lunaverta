@@ -12,11 +12,11 @@ Available in English, Danish, Swedish, Norwegian, German, Spanish and French.
 
 - **Edit PDFs:** correct or delete existing text in the PDF's own font, move paragraphs (even to another page), add text, fill in and create forms, sign, stamp, annotate, reorder, rotate and delete pages.
 - **Remove sensitive information for real:** suggestions for prices, ID numbers (CPR, personnummer, Steuer-ID, DNI, NIR and more), account and card numbers, e-mails, phone numbers, addresses and dates. Marked text is deleted from the file, not covered by a black box.
-- **Convert:** HEIC, JPG, PNG, WebP, AVIF and other images; PDF to Word, Excel, JPG, PNG and text; Word, PowerPoint, Excel and Publisher (.pub) to PDF; CSV/JSON to Excel; video to GIF or MP3; compress phone videos.
+- **Convert:** HEIC, JPG, PNG, WebP, AVIF and other images; PDF to Word, Excel, JPG, PNG and text; Word, PowerPoint, Excel and Publisher (.pub) to PDF; saved e-mails (.eml and Outlook .msg) to one PDF with their attached files; CSV/JSON to Excel; video to GIF or MP3; compress phone videos.
 - **PDF to Excel you can check:** the page and the sheet side by side, with lines between the columns that you can move, add and remove. Scanned PDFs are read with OCR in the same go.
 - **Install it as an app** (Chrome, Edge): it opens PDFs straight from Windows in a reader with text you can select and search, and saves edits back to the same file.
 - **Quotes:** put a percentage on the prices of a quote, for all lines or line by line, with subtotal, VAT and total worked out again.
-- **53 tools in all,** including merge, split, compress, protect (AES-256), unlock, OCR in seven languages, compare two PDFs, scan paper with your phone, booklet printing, header and footer, metadata, QR codes, and removing GPS location from photos without re-encoding.
+- **55 tools in all,** including merge, split, compress, protect (AES-256), unlock, OCR in seven languages, compare two PDFs, scan paper with your phone, booklet printing, a large drawing (A1, A2) split over A4 sheets in its own scale, header and footer, metadata, QR codes, and removing GPS location from photos without re-encoding.
 
 ## Don't take our word for it
 
@@ -70,6 +70,7 @@ docs/                 the website (GitHub Pages). The pages, sitemap and .min fi
   assets/pdf-text.js  reads and rewrites the text in a PDF page's own drawing commands
   assets/viewer.js    the PDF reader the installed app opens files in
   assets/pdf-excel.js PDF to Excel: finds the rows and columns, and the window to adjust them
+  assets/mail.js      reads saved e-mails (.eml and Outlook .msg) for E-mail to PDF; fetched when a mail is chosen
   assets/strings*.js  interface texts, one file per language (strings.js is English);
                       a page loads its own language only
 src/template.html     the page template

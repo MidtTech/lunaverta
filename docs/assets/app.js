@@ -64,6 +64,7 @@ const KINDS = {
   data:  { color: '--c-data', exts: ['xlsx','xls','ods','csv','tsv','json'], targets: ['xlsx','csv','json','pdf','html','md'] },
   slides: { color: '--c-doc', exts: ['pptx'], targets: ['pdf'] },
   publisher: { color: '--c-doc', exts: ['pub'], targets: ['pdf'] },
+  mail: { color: '--c-doc', exts: ['eml', 'msg'], targets: ['pdf'] },
   audio: { color: '--c-audio', exts: ['mp3','wav','ogg','oga','opus','flac','m4a','aac','weba'], targets: ['mp3','wav'] },
   video: { color: '--c-video', exts: ['mp4','webm','mov','m4v','mkv'], targets: ['vshrink','gif','mp3','wav','png','jpg'] }
 };
@@ -74,15 +75,15 @@ const OUT = {
   xlsx: { k: '--c-data' }, csv: { k: '--c-data' }, json: { k: '--c-data' },
   mp3: { k: '--c-audio' }, wav: { k: '--c-audio' }, vshrink: { k: '--c-video', tool: true },
   altmerge: { k: '--c-doc', tool: true }, blank: { k: '--c-doc', tool: true }, flatten: { k: '--c-doc', tool: true }, grey: { k: '--c-doc', tool: true }, repair: { k: '--c-doc', tool: true },
-  meta: { k: '--c-doc', tool: true }, images: { k: '--c-image', tool: true }, nup: { k: '--c-doc', tool: true }, crop: { k: '--c-doc', tool: true }, headfoot: { k: '--c-doc', tool: true }
+  meta: { k: '--c-doc', tool: true }, images: { k: '--c-image', tool: true }, nup: { k: '--c-doc', tool: true }, tile: { k: '--c-doc', tool: true }, crop: { k: '--c-doc', tool: true }, headfoot: { k: '--c-doc', tool: true }
 };
 // Tools (merge, split, shrink, clean) are named in words; formats by extension.
 // Word and Excel are what people call the files; the other formats are known by their letters
 const NICE = { docx: 'Word', xlsx: 'Excel', md: 'Markdown' };
 const label = t => (OUT[t] && OUT[t].tool ? T('tgt.' + t) : NICE[t] || t).toUpperCase();
-const ORDER = ['vshrink','edit','redact','ocr','merge','altmerge','split','extract','shrink','protect','unlock','blank','flatten','grey','repair','meta','images','nup','crop','headfoot','png','jpg','webp','gif','pdf','docx','html','md','txt','xlsx','csv','json','mp3','wav','ico','bmp','imgedit','scan','clean'];
+const ORDER = ['vshrink','edit','redact','ocr','merge','altmerge','split','extract','shrink','protect','unlock','blank','flatten','grey','repair','meta','images','nup','tile','crop','headfoot','png','jpg','webp','gif','pdf','docx','html','md','txt','xlsx','csv','json','mp3','wav','ico','bmp','imgedit','scan','clean'];
 const MIME_KIND = [[/^image\//, 'image'], [/^application\/pdf/, 'pdf'], [/^audio\//, 'audio'], [/^video\//, 'video'],
-  [/presentationml/, 'slides'], [/mspublisher/, 'publisher'], [/(spreadsheet|excel|csv|json|tab-separated)/, 'data'], [/(wordprocessingml|markdown|^text\/plain|^text\/html)/, 'doc']];
+  [/presentationml/, 'slides'], [/mspublisher/, 'publisher'], [/^message\/rfc822|vnd\.ms-outlook/, 'mail'], [/(spreadsheet|excel|csv|json|tab-separated)/, 'data'], [/(wordprocessingml|markdown|^text\/plain|^text\/html)/, 'doc']];
 const SAME = { jpeg: 'jpg', htm: 'html', markdown: 'md' };
 
 const ext = name => { const m = /\.([a-z0-9]+)$/i.exec(name || ''); return m ? m[1].toLowerCase() : ''; };
@@ -92,7 +93,7 @@ function kindOf(file) { return kindOfExt(ext(file.name)) || kindOfMime(file.type
 function kindOfMime(t) { if (!t) return null; for (const [re, k] of MIME_KIND) if (re.test(t)) return k; return null; }
 // Tools kept out of the ring for a kind, but still used by their own pages
 // (Compress PDF, Remove PDF metadata, PDF to text, Remove prices).
-const PAGE_ONLY = { pdf: ['shrink', 'clean', 'txt', 'prices', 'compare', 'extract', 'altmerge', 'blank', 'flatten', 'grey', 'repair', 'meta', 'images', 'nup', 'crop', 'headfoot'], image: ['scan'] };
+const PAGE_ONLY = { pdf: ['shrink', 'clean', 'txt', 'prices', 'compare', 'extract', 'altmerge', 'blank', 'flatten', 'grey', 'repair', 'meta', 'images', 'nup', 'tile', 'crop', 'headfoot'], image: ['scan'] };
 let chainTarget = ''; // set while a finished result is sent on to another tool ("Continue with this file")
 function targetsFor(file, preset = PRESET) {
   const k = kindOf(file); if (!k) return [];
@@ -1519,11 +1520,14 @@ async function extractImages(file, pdf, progress) {
   return outs;
 }
 
+// A page with nothing drawn on it cannot be placed on another page (pdf-lib stops with "missing Contents" when the
+// PDF is saved). It is an empty page, so it is placed as nothing: the sheet it belongs on stays empty.
+const embedOrEmpty = async (out, pg, box) => (pg.node.Contents() ? out.embedPage(pg, box) : null);
 // Booklet and several pages per sheet. Booklet: A4 sheets folded in the middle, pages in printing order
 // (print on both sides, flip on the short edge). 2 or 4 pages on one A4 side otherwise.
 async function nupPDF(file, mode) {
   const src = await openPdfLib(file), out = await PDFLib.PDFDocument.create();
-  const pages = await out.embedPages(src.getPages());
+  const pages = await Promise.all(src.getPages().map(pg => embedOrEmpty(out, pg)));
   const A4 = [595.28, 841.89], M = 14;
   const place = (sheet, ep, x, y, w, h) => { if (!ep) return; const k = Math.min((w - 2 * M) / ep.width, (h - 2 * M) / ep.height); const pw = ep.width * k, ph = ep.height * k; sheet.drawPage(ep, { x: x + (w - pw) / 2, y: y + (h - ph) / 2, width: pw, height: ph }); };
   if (mode === 'booklet') {
@@ -1539,6 +1543,87 @@ async function nupPDF(file, mode) {
     for (let i = 0; i < pages.length; i += 4) { const sh = out.addPage(A4), w = A4[0] / 2, h = A4[1] / 2; [[0, h], [w, h], [0, 0], [w, 0]].forEach(([x, y], k) => place(sh, pages[i + k], x, y, w, h)); }
   }
   return [await pdfOut(out, base(file.name) + (mode === 'booklet' ? '-booklet.pdf' : `-${mode}up.pdf`))];
+}
+
+// A large page on ordinary sheets: a drawing in A1, say, is cut into A4 (or A3) sheets that overlap a little, so it can be
+// printed on an office printer and put together. The page keeps its own size, so the scale of a drawing still holds;
+// or a small page is enlarged to a poster a chosen number of sheets wide. Each page of the PDF is drawn once and shown
+// through a window on every sheet, so the file does not grow with the number of sheets.
+const TILE_PAPER = { a4: [595.28, 841.89], a3: [841.89, 1190.55], letter: [612, 792] };
+// What a printer cannot reach is left empty: 5 mm at the sides and the top, 10 mm at the bottom (the sheet's number is
+// written there). Neighbouring sheets share 8 mm. With these an A1 drawing takes 12 A4 sheets, an A2 8 and an A3 4.
+const TILE_MM = 72 / 25.4, TILE_EDGE = 5 * TILE_MM, TILE_FOOT = 10 * TILE_MM, TILE_LAP = 8 * TILE_MM;
+function tileGrid(W, H, paper, across) {
+  // the sheets upright and on their side: the way that takes fewest sheets wins (a tie goes to the page's own shape).
+  // A page a hair too large for a row of sheets (an A1 written as 2384 points) does not get one more sheet for it.
+  const lap = TILE_LAP, slack = 1.5, need = (len, u) => Math.max(1, Math.ceil((len - lap - slack) / (u - lap)));
+  const ways = [[paper[0], paper[1]], [paper[1], paper[0]]].map(([pw, ph]) => {
+    const uw = pw - 2 * TILE_EDGE, uh = ph - TILE_EDGE - TILE_FOOT, k = across ? (across * (uw - lap) + lap) / W : 1;
+    const cols = across || need(W, uw), rows = need(H * k, uh);
+    return { pw, ph, uw, uh, k, cols, rows, n: cols * rows, same: (pw > ph) === (W > H) };
+  });
+  return ways.sort((a, b) => a.n - b.n || b.same - a.same)[0];
+}
+async function tilePDF(file, o, progress) {
+  const src = await openPdfLib(file), P = PDFLib, out = await P.PDFDocument.create(), font = await out.embedFont(P.StandardFonts.Helvetica); // (opening the PDF fetches pdf-lib)
+  const paper = TILE_PAPER[o.paper] || TILE_PAPER.a4, MM = TILE_MM, EDGE = TILE_EDGE, FOOT = TILE_FOOT, LAP = TILE_LAP, grey = P.rgb(.45, .45, .45), ink = P.rgb(.11, .13, .39);
+  const across = o.size === 'wide' ? Math.min(10, Math.max(1, Math.round(parseFloat(String(o.n || '2').replace(',', '.')) || 2))) : 0;
+  const pages = src.getPages(), text = s => String(s).replace(WIN_ANSI, '?');
+  let sheets = 0, cut = 0;
+  for (let i = 0; i < pages.length; i++) {
+    const pg = pages[i], box = pg.getCropBox(), rot = ((pg.getRotation().angle % 360) + 360) % 360, w = box.width, h = box.height;
+    const ep = await embedOrEmpty(out, pg, { left: box.x, bottom: box.y, right: box.x + w, top: box.y + h });
+    const W0 = rot % 180 ? h : w, H0 = rot % 180 ? w : h; // the page as it is shown
+    // a page no larger than the paper is not cut in two for the sake of the printer's edges: it is passed on as it is
+    const whole = !across && Math.min(W0, H0) <= paper[0] + 1.5 && Math.max(W0, H0) <= paper[1] + 1.5;
+    const g = whole ? { pw: W0, ph: H0, uw: W0, uh: H0, k: 1, cols: 1, rows: 1, n: 1 } : tileGrid(W0, H0, paper, across), k = g.k, W = W0 * k, H = H0 * k;
+    // the page's own drawing, turned the way the page is shown and scaled, seen through a window (x, y, width, height)
+    const turn = { 0: [1, 0, 0, 1, 0, 0], 90: [0, -1, 1, 0, 0, w], 180: [-1, 0, 0, -1, w, h], 270: [0, 1, -1, 0, h, 0] }[rot] || [1, 0, 0, 1, 0, 0];
+    const draw = (sheet, dx, dy, scale, win) => {
+      if (!ep) return; // an empty page: its sheets are empty too
+      const name = sheet.node.newXObject('Pg', ep.ref), m = turn.map(v => v * scale);
+      sheet.pushOperators(P.pushGraphicsState(), P.rectangle(...win), P.clip(), P.endPath(), P.concatTransformationMatrix(m[0], m[1], m[2], m[3], m[4] + dx, m[5] + dy), P.drawObject(name), P.popGraphicsState());
+    };
+    // the sheets cover a little more than the page: the page sits in the middle
+    const stepX = g.uw - LAP, stepY = g.uh - LAP, allW = g.cols * stepX + LAP, allH = g.rows * stepY + LAP, ox = (allW - W) / 2, oy = (allH - H) / 2;
+    const where = pages.length > 1 ? ' · ' + T('tile.page', { p: i + 1 }) : '';
+    if (g.n > 1 && o.overview !== false) {
+      // first a sheet that shows how the others go together
+      const sh = out.addPage([g.pw, g.ph]), top = g.ph - EDGE - 40, f = Math.min((g.uw - 20) / allW, (top - FOOT - 10) / allH);
+      const gw = allW * f, gh = allH * f, gx = (g.pw - gw) / 2, gy = FOOT + (top - FOOT - gh) / 2;
+      sh.drawText(text(T('tile.over', { n: g.n, rows: g.rows, cols: g.cols }) + where), { x: EDGE + 10, y: g.ph - EDGE - 20, size: 12, font, color: P.rgb(.1, .1, .1) });
+      sh.drawText(text(T('tile.how')), { x: EDGE + 10, y: g.ph - EDGE - 33, size: 8, font, color: grey });
+      draw(sh, gx + ox * f, gy + oy * f, k * f, [gx, gy, gw, gh]);
+      for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
+        const x = gx + c * stepX * f, y = gy + gh - (r * stepY + g.uh) * f, n = String(r * g.cols + c + 1), size = Math.max(8, Math.min(26, g.uh * f / 5)), tw = font.widthOfTextAtSize(n, size);
+        sh.drawRectangle({ x, y, width: g.uw * f, height: g.uh * f, borderColor: ink, borderWidth: .7, borderDashArray: [3, 2], borderOpacity: .9 });
+        sh.drawCircle({ x: x + g.uw * f / 2, y: y + g.uh * f / 2, size: size * .85, color: P.rgb(1, 1, 1), opacity: .85, borderColor: ink, borderWidth: .6 });
+        sh.drawText(n, { x: x + g.uw * f / 2 - tw / 2, y: y + g.uh * f / 2 - size * .35, size, font, color: ink });
+      }
+    }
+    for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
+      const sh = out.addPage([g.pw, g.ph]);
+      // this sheet's window on the page: column c from the left, row r from the top
+      if (whole) draw(sh, 0, 0, 1, [0, 0, W0, H0]);
+      else draw(sh, EDGE - (c * stepX - ox), FOOT - (H - (r * stepY - oy) - g.uh), k, [EDGE, FOOT, g.uw, g.uh]);
+      if (g.n > 1) {
+        // outside the printed area: a mark at each corner to cut along, a mark where the next sheet's edge goes, and which sheet this is
+        const x1 = EDGE, x2 = EDGE + g.uw, y1 = FOOT, y2 = FOOT + g.uh, gap = .7 * MM, len = 3 * MM;
+        const tick = (x, y, dx, dy) => sh.drawLine({ start: { x: x + dx * gap, y: y + dy * gap }, end: { x: x + dx * (gap + len), y: y + dy * (gap + len) }, thickness: .4, color: grey });
+        for (const [x, y, sx, sy] of [[x1, y1, -1, -1], [x2, y1, 1, -1], [x1, y2, -1, 1], [x2, y2, 1, 1]]) { tick(x, y, sx, 0); tick(x, y, 0, sy); }
+        if (c < g.cols - 1) { tick(x2 - LAP, y1, 0, -1); tick(x2 - LAP, y2, 0, 1); }
+        if (r < g.rows - 1) { tick(x1, y1 + LAP, -1, 0); tick(x2, y1 + LAP, 1, 0); }
+        sh.drawText(text(T('tile.sheet', { s: r * g.cols + c + 1, n: g.n, row: r + 1, col: c + 1 }) + where), { x: EDGE + 6 * MM, y: FOOT - 4.6 * MM, size: 6.5, font, color: grey });
+        cut++;
+      }
+      sheets++;
+    }
+    progress((i + 1) / pages.length);
+    if (i % 4 === 3) await new Promise(r => setTimeout(r));
+  }
+  if (!cut) throw new Error(T('err.tile.fits')); // every page already fits on one sheet
+  const paperName = { a3: 'a3', letter: 'letter' }[o.paper] || 'a4';
+  return [await pdfOut(out, `${base(file.name)}-${paperName}-sheets.pdf`, { noteKey: 'tile.note', noteVars: { n: sheets } })];
 }
 
 // Crop: white margins trimmed automatically (the page shows only what is printed, plus a little room),
@@ -1561,8 +1646,9 @@ async function cropPDF(file, pdf, mode, progress) {
     }
     return [await pdfOut(doc, base(file.name) + '-cropped.pdf')];
   }
-  const size = mode === 'letter' ? [612, 792] : [595.28, 841.89], out = await PDFLib.PDFDocument.create(), eps = await out.embedPages(pgs);
+  const size = mode === 'letter' ? [612, 792] : [595.28, 841.89], out = await PDFLib.PDFDocument.create(), eps = await Promise.all(pgs.map(pg => embedOrEmpty(out, pg)));
   eps.forEach((ep, i) => {
+    if (!ep) { const s0 = pgs[i].getSize(); out.addPage(s0.width > s0.height ? [size[1], size[0]] : size); progress((i + 1) / eps.length); return; } // an empty page stays an empty page
     const rot = (pgs[i].getRotation().angle % 360 + 360) % 360, turned = rot === 90 || rot === 270, w = turned ? ep.height : ep.width, h = turned ? ep.width : ep.height;
     const [W, H] = w > h ? [size[1], size[0]] : size, sh = out.addPage([W, H]), k = Math.min(W / w, H / h), pw = w * k, ph = h * k;
     if (!turned) sh.drawPage(ep, { x: (W - pw) / 2, y: (H - ph) / 2, width: pw, height: ph });
@@ -2356,6 +2442,7 @@ async function convertPDF(file, target, o, progress) {
   if (target === 'repair') return repairPDF(file);
   if (target === 'meta') return editMetadata(file, o.meta || {});
   if (target === 'nup') return nupPDF(file, o.nup || 'booklet');
+  if (target === 'tile') return tilePDF(file, o.tile || {}, progress);
   if (target === 'headfoot') return headerFooter(file, o.hf || {});
   await lib('pdfjs');
   let pdf;
@@ -2738,7 +2825,7 @@ async function convertVideo(file, target, o, progress) {
     return [{ name: b + '.gif', blob: gif }];
   } finally { URL.revokeObjectURL(v.src); }
 }
-const CONVERT = { image: (f, t, o, p) => convertImage(f, t, o, p), pdf: convertPDF, audio: convertAudio, video: convertVideo, doc: (f, t, o, p) => convertDoc(f, t, o, p), data: (f, t) => convertData(f, t), slides: (f, t, o, p) => slidesToPDF(f, p), publisher: (f, t, o, p) => publisherToPDF(f, p) };
+const CONVERT = { image: (f, t, o, p) => convertImage(f, t, o, p), pdf: convertPDF, audio: convertAudio, video: convertVideo, doc: (f, t, o, p) => convertDoc(f, t, o, p), data: (f, t) => convertData(f, t), slides: (f, t, o, p) => slidesToPDF(f, p), publisher: (f, t, o, p) => publisherToPDF(f, p), mail: (f, t, o, p) => mailToPDF(f, o, p) };
 
 async function zipOf(files, onProgress) {
   await lib('jszip');
@@ -2809,6 +2896,52 @@ async function publisherToPDF(file, progress) {
   await lib('pdflib');
   const r = await (await loadPub()).toPDF(file, progress);
   return [{ name: base(file.name) + '.pdf', blob: r.blob, ...(r.missing ? { noteKey: 'pub.missing', noteVars: { n: r.missing } } : {}) }];
+}
+// E-mail (.eml and Outlook's .msg) to PDF: mail.js reads the file; the mail is written first (who, when, subject, text),
+// then every attached file that can become PDF pages follows in the order it was attached. A mail attached to the mail
+// is treated the same way. What cannot become pages (a .zip, say) is named on the first page and in the result's note.
+function loadMail() { return loadPart('mail', 'LVMail', 'err.mail.read'); }
+// The PDF writer has the Western European letters. Of the signs it cannot write, the invisible ones are taken out, a few
+// are written with plain signs, emoji are left out and any other becomes a question mark (never a wrong letter).
+const MAIL_PLAIN = { '\u2192': '->', '\u2190': '<-', '\u2264': '<=', '\u2265': '>=', '\u2260': '!=', '\u2212': '-', '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2015': '-', '\u2043': '-', '\u2032': "'", '\u2033': '"',
+  '\u2002': ' ', '\u2003': ' ', '\u2007': ' ', '\u2009': ' ', '\u200a': ' ', '\u202f': ' ', '\u2028': ' ', '\u2029': ' ', '\u2713': 'v', '\u2714': 'v', '\u2717': 'x', '\u2718': 'x', '\u25cf': '\u2022', '\u25aa': '\u2022', '\u25e6': '\u2022', '\uf0b7': '\u2022' };
+const mailSigns = s => String(s).replace(/[\u200b-\u200f\u2060-\u2064\ufeff\ufe00-\ufe0f]/g, '')
+  .replace(/[\ud800-\udbff][\udc00-\udfff]/g, c => (/\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}/u.test(c) ? '' : '?'))
+  .replace(WIN_ANSI, c => MAIL_PLAIN[c] ?? (/\s/.test(c) ? c : /\p{Extended_Pictographic}/u.test(c) ? '' : '?'));
+async function mailPages(M, mail, o, progress, depth) {
+  const own = [], inner = [], parts = [], atts = mail.attachments.filter(a => !a.inline); // own: this mail's attached files; inner: files left out of a mail attached to it
+  for (const [i, a] of atts.entries()) {
+    let ok = true;
+    try {
+      const f = a.mail ? null : new File([a.bytes], a.name, { type: a.type || '' }), k = a.mail ? 'mail' : kindOf(f);
+      if (k === 'mail') {
+        const m = depth < 3 && (a.mail || await M.read(a.bytes)); if (!m) throw new Error('not read');
+        const sub = await mailPages(M, m, o, () => {}, depth + 1);
+        parts.push(new File([sub.blob], 'mail.pdf', { type: 'application/pdf' })); inner.push(...sub.files.filter(x => !x.ok));
+      }
+      else if (k === 'pdf') { await openPdfLib(f); parts.push(f); } // a locked or broken PDF is left out, not the whole mail
+      else if (k === 'image') { await decodeImage(f); parts.push(f); }
+      else if (k === 'doc') parts.push(asFile((await convertDoc(f, 'pdf', o))[0]));
+      else if (k === 'data') parts.push(asFile((await convertData(f, 'pdf'))[0]));
+      else if (k === 'slides') parts.push(asFile((await slidesToPDF(f))[0]));
+      else throw new Error('no pages');
+    } catch (e) { ok = false; }
+    own.push({ name: a.name, ok });
+    progress((i + 1) / atts.length * .6);
+  }
+  const names = { from: T('mail.from'), to: T('mail.to'), cc: T('mail.cc'), bcc: T('mail.bcc'), date: T('mail.date'), att: T('mail.att'), notIn: T('mail.notIn'), noSubject: T('mail.noSubject') };
+  const first = new File([await htmlToPDF(mailSigns(M.page(mail, names, own, document.documentElement.lang)), mailSigns(mail.subject || ''))], 'mail.pdf', { type: 'application/pdf' });
+  const merged = parts.length ? await mergeToPDF([first, ...parts], o, p => progress(.6 + p * .4)) : first;
+  return { blob: merged instanceof Blob ? merged : new Blob([merged], { type: 'application/pdf' }), files: [...own, ...inner] };
+}
+async function mailToPDF(file, o, progress = () => {}) {
+  const M = await loadMail();
+  let mail = null;
+  try { mail = await M.read(new Uint8Array(await file.arrayBuffer())); } catch (e) { mail = null; }
+  if (!mail) throw new Error(T('err.mail.read'));
+  const made = await mailPages(M, mail, o, progress, 0), left = made.files.filter(x => !x.ok).map(x => x.name), added = made.files.filter(x => x.ok).length;
+  const note = left.length ? { noteKey: 'mail.left', noteVars: { names: left.join(', ') } } : added ? { noteKey: 'mail.added', noteVars: { n: added } } : {};
+  return [{ name: base(file.name) + '.pdf', blob: made.blob, ...note }];
 }
 if (['edit', 'redact', 'prices'].includes(PRESET)) {
   (window.requestIdleCallback || (f => setTimeout(f, 1200)))(() => loadEditor().catch(() => {}));
@@ -2928,7 +3061,7 @@ function renderTray() {
   peek();
   workScreen();
 }
-const LIKELY = { pdf: ['edit'], image: ['jpg', 'pdf'], doc: ['pdf'], data: ['pdf'], slides: ['pdf'], publisher: ['pdf'], audio: ['mp3', 'wav'], video: ['vshrink'] };
+const LIKELY = { pdf: ['edit'], image: ['jpg', 'pdf'], doc: ['pdf'], data: ['pdf'], slides: ['pdf'], publisher: ['pdf'], mail: ['pdf'], audio: ['mp3', 'wav'], video: ['vshrink'] };
 function likely(items, targets) {
   if (!items.length) return '';
   if (items.length > 1 && targets.includes('merge')) return 'merge';
@@ -3065,6 +3198,13 @@ async function runBatch(files, target) {
   if (target === 'nup') {
     const a = await askOptions(T('nup.title'), [{ id: 'mode', type: 'radio', value: 'booklet', options: [['booklet', T('nup.booklet'), T('nup.bookletD')], ['2', T('nup.2'), T('nup.2D')], ['4', T('nup.4'), T('nup.4D')]] }]);
     if (!a) return; o.nup = a.mode;
+  }
+  if (target === 'tile') {
+    const a = await askOptions(T('tile.title'), [{ id: 'size', type: 'radio', value: 'same', options: [['same', T('tile.same'), T('tile.sameD')], ['wide', T('tile.wide'), T('tile.wideD')]] },
+      { id: 'n', label: T('tile.n'), value: '2', num: true, when: ['size', 'wide'] },
+      { id: 'paper', type: 'select', label: T('tile.paper'), value: 'a4', options: [['a4', 'A4'], ['a3', 'A3'], ['letter', 'US Letter']] },
+      { id: 'overview', type: 'check', label: T('tile.overview'), value: true }], 'opt.go', T('tile.print'));
+    if (!a) return; o.tile = a;
   }
   if (target === 'crop') {
     const a = await askOptions(T('crop.title'), [{ id: 'mode', type: 'radio', value: 'trim', options: [['trim', T('crop.trim'), T('crop.trimD')], ['a4', T('crop.a4'), T('crop.a4D')], ['letter', T('crop.letter'), T('crop.letterD')]] }]);
@@ -3397,7 +3537,7 @@ const OPT_USE = {
   kbps: (k, t) => t === 'mp3',
   gif: (k, t) => k === 'video' && t === 'gif'
 };
-const ONE_KIND = { 'heic-to-jpg': 'image', 'png-to-jpg': 'image', 'webp-to-jpg': 'image', 'pdf-to-jpg': 'pdf', 'images-to-pdf': 'image', 'word-to-pdf': 'doc', 'excel-to-pdf': 'data', 'powerpoint-to-pdf': 'slides', 'publisher-to-pdf': 'publisher', 'video-to-mp3': 'video' };
+const ONE_KIND = { 'heic-to-jpg': 'image', 'png-to-jpg': 'image', 'webp-to-jpg': 'image', 'pdf-to-jpg': 'pdf', 'images-to-pdf': 'image', 'word-to-pdf': 'doc', 'excel-to-pdf': 'data', 'powerpoint-to-pdf': 'slides', 'publisher-to-pdf': 'publisher', 'email-to-pdf': 'mail', 'video-to-mp3': 'video' };
 const usesOf = j => j.uses || (j.src ? [[kindOf(j.src), j.target]] : []);
 // On the working screen a setting is shown once its format is chosen: by the page's own tool, or by a result that
 // has been made (it can be made again with new settings). Before that, one line says that they will come.

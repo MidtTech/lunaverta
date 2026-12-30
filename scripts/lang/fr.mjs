@@ -20,6 +20,7 @@ export default {
   "dock": "<strong>Choisissez des fichiers ou déposez-les n'importe où sur la page.</strong> Ils deviennent {t} aussitôt, sur votre propre appareil. Choisissez-en autant que vous voulez ; vous pouvez tous les enregistrer dans un .zip. Rien n'est envoyé.",
   "dockAct": "<strong>Choisissez des fichiers ou déposez-les n'importe où sur la page.</strong> Ils sont {d} sur votre propre appareil. Choisissez-en autant que vous voulez ; vous pouvez tous les enregistrer dans un .zip. Rien n'est envoyé.",
   "dockDo": {
+   "tile": "répartis sur des feuilles à imprimer",
    "vshrink": "allégés",
    "shrink": "allégés",
    "protect": "verrouillés par mot de passe",
@@ -821,6 +822,33 @@ export default {
     ]
    ]
   },
+  "email-to-pdf": {
+   "slug": "e-mail-en-pdf",
+   "name": "E-mail en PDF",
+   "title": "E-mail en PDF · Enregistrer .eml et .msg Outlook en PDF, sans envoi",
+   "desc": "Transformez un e-mail enregistré (.eml ou .msg Outlook) en un seul PDF avec l'expéditeur, la date, le texte et les pièces jointes. Gratuit et privé : l'e-mail n'est jamais envoyé.",
+   "h1": "Convertir un e-mail en PDF",
+   "lead": "Enregistrez un e-mail pour le dossier, la comptabilité ou le dossier client en un seul PDF : de qui il vient et à qui il s'adresse, la date, l'objet et le texte, puis les pièces jointes. Cela fonctionne avec les fichiers .eml et les fichiers .msg d'Outlook. Rien n'est envoyé.",
+   "steps": [
+    "Enregistrez l'e-mail comme fichier : faites-le glisser d'Outlook vers un dossier, ou choisissez Enregistrer sous dans votre messagerie.",
+    "Choisissez le fichier .msg ou .eml ou déposez-le sur la page.",
+    "Enregistrez le PDF."
+   ],
+   "faq": [
+    [
+     "Les pièces jointes sont-elles incluses ?",
+     "Oui. Les PDF, les images, les fichiers Word, Excel et PowerPoint ainsi que les e-mails joints à l'e-mail suivent l'e-mail sous forme de pages dans le même PDF. Les fichiers qui ne peuvent pas devenir des pages, comme un .zip, sont cités sur la première page."
+    ],
+    [
+     "Le PDF ressemble-t-il à l'e-mail ?",
+     "Le texte, le gras, les liens, les listes, les tableaux avec des lignes et les images contenues dans l'e-mail sont conservés. Les couleurs et la mise en page des newsletters ne le sont pas : elles sont écrites en texte simple. Les images hébergées sur internet ne sont pas téléchargées. Les émojis sont omis, et les lettres hors des alphabets d'Europe de l'Ouest (grec ou cyrillique, par exemple) apparaissent comme un point d'interrogation."
+    ],
+    [
+     "Comment enregistrer un e-mail comme fichier ?",
+     "Dans Outlook : faites glisser l'e-mail sur le bureau ou dans un dossier, ou choisissez Fichier puis Enregistrer sous. Dans Gmail : ouvrez l'e-mail, cliquez sur les trois points et téléchargez le message."
+    ]
+   ]
+  },
   "make-fillable-pdf": {
    "slug": "creer-pdf-remplissable",
    "name": "Créer un PDF remplissable",
@@ -1283,6 +1311,33 @@ export default {
     [
      "Et si le nombre de pages n'est pas un multiple de 4 ?",
      "Des pages vides sont ajoutées à la fin pour que le livret se plie correctement."
+    ]
+   ]
+  },
+  "tile-pdf": {
+   "slug": "imprimer-grand-pdf-sur-a4",
+   "name": "Grand plan sur feuilles A4",
+   "title": "Imprimer un grand PDF sur des feuilles A4 · Plans et affiches, sans envoi",
+   "desc": "Répartissez une grande page PDF, par exemple un plan en A1, sur des feuilles A4 ou A3 à imprimer et à assembler vous-même, à la même échelle. Gratuit et privé, rien n'est envoyé.",
+   "h1": "Imprimer un grand PDF sur des feuilles A4 ordinaires",
+   "lead": "Un plan en A1 ne passe pas dans une imprimante de bureau. LunaVerta répartit la page sur des feuilles A4 ou A3 qui se chevauchent légèrement, pour les imprimer et les assembler en conservant l'échelle du plan. Une petite page peut aussi être agrandie en affiche. Rien n'est envoyé.",
+   "steps": [
+    "Choisissez un PDF ou déposez-le sur la page.",
+    "Choisissez À sa taille d'origine ou Agrandir en affiche, et le papier de votre imprimante.",
+    "Enregistrez le PDF et imprimez-le à 100 % (« taille réelle »)."
+   ],
+   "faq": [
+    [
+     "L'échelle du plan est-elle conservée ?",
+     "Oui, si vous choisissez À sa taille d'origine et imprimez à 100 % (« taille réelle »), pas en « ajuster à la page ». Mesurez une longueur connue sur la première feuille avant d'imprimer le reste."
+    ],
+    [
+     "Combien de feuilles faut-il ?",
+     "Un plan en A1 donne 12 feuilles A4, un A2 en donne 8 et un A3 en donne 4. Une imprimante ne peut pas imprimer jusqu'au bord du papier et les feuilles se chevauchent de 8 mm : il faut donc plus de feuilles que ne le laissent penser les formats de papier."
+    ],
+    [
+     "Comment assembler les feuilles ?",
+     "La première feuille montre où va chaque feuille numérotée. Coupez le long des petits repères dans les coins et posez chaque feuille sur le bord de la précédente. Un repère indique où le bord doit arriver."
     ]
    ]
   },
