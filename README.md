@@ -85,6 +85,7 @@ scripts/
   make-share-images.mjs  the share images in docs/og (run after renaming a tool or guide, or changing the look)
   vendor.mjs          copies the libraries from node_modules into docs/vendor
 tests/smoke.mjs       end-to-end tests in a real browser
+tests/quotes.mjs      supplier quotes in 35 layouts, each with its sums worked out, for the price tests
 ```
 
 ## Tests
@@ -94,7 +95,9 @@ npx playwright install chromium   # once
 npm test
 ```
 
-`tests/smoke.mjs` serves `docs/` and drives a real browser through the important paths: every page loads, conversions produce valid files, redaction really deletes text, OCR reads each language, signatures land on every page, price markup adds up, every language has every text, and the site fits a phone. Run only some of them with `ONLY=<words from a test name> npm test`.
+`tests/smoke.mjs` serves `docs/` and drives a real browser through the important paths: every page loads, conversions produce valid files, redaction really deletes text, OCR reads each language, signatures land on every page, price markup adds up, every language has every text, and the site fits a phone. Run only some of them with `ONLY=<words from a test name> npm test`. `BROWSER=webkit npm test` or `BROWSER=firefox npm test` runs them in another engine.
+
+"Add % to prices" is tested on made-up supplier documents in 35 layouts (`tests/quotes.mjs`): freight and fees between the lines and the VAT, sums in a footer across the page, amounts without a mark between the thousands, discounts, prices per 100, lines without VAT, German and English papers. Each document carries its own arithmetic, in whole øre and independent of the site's code, and every number in the saved PDF is compared with it. `PRICES=10 ONLY="supplier document" npm test` runs every layout with ten sets of random amounts as well.
 
 ## Contributing
 

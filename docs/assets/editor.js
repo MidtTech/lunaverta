@@ -122,7 +122,7 @@ async function thumb(pg) {
 }
 function renderGrid() {
   S.view = 'grid';
-  $('#edTools').innerHTML = `${undoHTML()}<button class="btn sm" type="button" id="edAdd">${esc(T('ed.addPages'))}</button><button class="btn sm" type="button" id="edReverse">${esc(T('ed.reverse'))}</button><button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))} <span class="beta">${esc(T('beta'))}</span></button><button class="btn sm" type="button" id="edFind">${ICON.search}<span>${esc(T('ed.find'))}</span></button><span class="ed-hint">${esc(T('ed.gridHint'))}</span>`;
+  $('#edTools').innerHTML = `${undoHTML()}<button class="btn sm" type="button" id="edAdd">${esc(T('ed.addPages'))}</button><button class="btn sm" type="button" id="edReverse">${esc(T('ed.reverse'))}</button><button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))}</button><button class="btn sm" type="button" id="edFind">${ICON.search}<span>${esc(T('ed.find'))}</span></button><span class="ed-hint">${esc(T('ed.gridHint'))}</span>`;
   $('#edAdd').onclick = () => $('#edAddInput').click();
   // Reverse the order of the pages, e.g. a stack that was scanned upside down (undo brings it back)
   $('#edReverse').onclick = () => { S.pages.reverse(); S.dirty = true; renderGrid(); };
@@ -239,12 +239,7 @@ function pageTools() {
       <button class="btn sm${S.editing ? ' primary' : ''}" type="button" id="edEditText" aria-pressed="${!!S.editing}" title="${esc(T('tip.edit'))}">${esc(T('ed.editText'))}</button>
       <button class="btn sm${S.paras ? ' primary' : ''}" type="button" id="edParas" aria-pressed="${!!S.paras}" title="${esc(T('tip.paras'))}">${esc(T('ed.paras'))}</button>
       <button class="btn sm${S.adding ? ' primary' : ''}" type="button" id="edAddText" aria-pressed="${!!S.adding}" title="${esc(T('tip.add'))}">${esc(T('ed.addText'))}</button>
-      <button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))} <span class="beta">${esc(T('beta'))}</span></button>
       <label class="ed-size" title="${esc(T('tip.size'))}"><span class="sr-only">${esc(T('ed.size'))}</span><select id="edSize">${[9, 10, 11, 12, 14, 16, 20, 24, 32].map(v => `<option value="${v}"${v === (S.size || 12) ? ' selected' : ''}>${v} pt</option>`).join('')}</select></label>
-    </span>
-    <span class="ed-group" role="group" aria-label="${esc(T('grp.mark'))}" data-label="${esc(T('grp.mark'))}">
-      <button class="btn sm${S.marking ? ' primary' : ''}" type="button" id="edMark" aria-pressed="${!!S.marking}" title="${esc(T('tip.mark'))}">${esc(T('ed.mark'))}</button>
-      <button class="btn sm${S.redacting ? ' primary' : ''}" type="button" id="edRedact" aria-pressed="${!!S.redacting}" title="${esc(T('tip.redact'))}">${esc(T('ed.redact'))}</button>
     </span>
     <span class="ed-group" role="group" aria-label="${esc(T('grp.insert'))}" data-label="${esc(T('grp.insert'))}">
       <button class="btn sm" type="button" id="edSign" title="${esc(T('tip.sign'))}">${esc(T('ed.sign'))}</button>
@@ -252,9 +247,14 @@ function pageTools() {
       <button class="btn sm${S.fielding ? ' primary' : ''}" type="button" id="edFields" aria-pressed="${!!S.fielding}" title="${esc(T('tip.fields'))}">${esc(T('ed.fields'))}</button>
       ${S.fielding ? `<label class="ed-size"><span class="sr-only">${esc(T('fld.kind'))}</span><select id="edFieldKind"><option value="text"${S.fieldKind === 'text' ? ' selected' : ''}>${esc(T('fld.text'))}</option><option value="area"${S.fieldKind === 'area' ? ' selected' : ''}>${esc(T('fld.area'))}</option><option value="check"${S.fieldKind === 'check' ? ' selected' : ''}>${esc(T('fld.check'))}</option></select></label>` : ''}
     </span>
+    <span class="ed-group" role="group" aria-label="${esc(T('grp.mark'))}" data-label="${esc(T('grp.mark'))}">
+      <button class="btn sm${S.marking ? ' primary' : ''}" type="button" id="edMark" aria-pressed="${!!S.marking}" title="${esc(T('tip.mark'))}">${esc(T('ed.mark'))}</button>
+      <button class="btn sm${S.redacting ? ' primary' : ''}" type="button" id="edRedact" aria-pressed="${!!S.redacting}" title="${esc(T('tip.redact'))}">${esc(T('ed.redact'))}</button>
+    </span>
     <span class="ed-group ed-group-find" role="group" aria-label="${esc(T('grp.privacy'))}" data-label="${esc(T('grp.privacy'))}">
       <button class="btn sm${findOn() ? ' primary' : ''}" type="button" id="edFind" aria-pressed="${findOn()}" title="${esc(T('tip.find'))}">${ICON.search}<span>${esc(T('ed.find'))}</span></button>
     </span>
+    <button class="btn sm" type="button" id="edMarkup" title="${esc(T('mk.tip'))}">${esc(T('mk.btn'))}</button>
     <span class="ed-hint" id="edPageHint"></span>`;
   $('#edBack').onclick = showGrid;
   setTimeout(maybeTour, 400);
@@ -509,7 +509,10 @@ function lineRuns(items) {
     const sameLine = last && Math.abs(last.y - f) < size * .2 && Math.abs(last.size - size) < .6 && last.fontName === it.fontName;
     const gap = last ? e - (last.x + last.w) : 0;
     if (sameLine && gap > -size * .3 && gap < size * .9) {
-      last.str += (gap > size * .15 && !/\s$/.test(last.str) && !/^\s/.test(it.str) ? ' ' : '') + it.str;
+      const spaced = gap > size * .15 && !/\s$/.test(last.str) && !/^\s/.test(it.str);
+      // a wide gap is the way to the next column, never the space inside "12 345,67"
+      if (spaced && gap > size * .4) (last.joins || (last.joins = [])).push(last.str.length);
+      last.str += (spaced ? ' ' : '') + it.str;
       // Spaces don't widen the line: some PDFs use one wide space to reach the next column.
       if (it.str.trim()) last.w = Math.max(last.w, e + it.width - last.x);
     } else if (it.str.trim()) runs.push({ str: it.str, x: e, y: f, w: it.width, size, fontName: it.fontName });
@@ -944,7 +947,7 @@ async function resume() {
   uid = Math.max(uid, ...[...d.state.matchAll(/"id":(\d+)/g)].map(m => +m[1]));
   H.quiet = false; S.dirty = true; draftFiles = files.length;
   const cur = d.current && S.pages.find(p => p.id === d.current && !p.deleted);
-  if (d.view === 'page' && cur) { S.view = 'page'; S.current = cur.id; }
+  if (d.view === 'page' && cur) { S.view = 'page'; S.current = cur.id; } else S.view = 'grid'; // back where the work was left
   render();
   app().toast(T('draft.back'), true);
 }
@@ -963,15 +966,31 @@ async function resume() {
 // is), so they show on the page, can be changed by hand and undone like any other edit.
 const MK_SUMWORD = /(subtotal|sub-total|i ?alt|total|netto ?beløb|nettobeløb|beløb|at betale|til betaling|samlet|moms|vat|mwst|mva|iva|tva|tax|gesamt|summe|summa|delsum|zwischensumme|att betala|å betale)/i;
 const MK_SUBROW = /(rabat|netto ?pris|nettopris|net price|discount|skonto|nachlass|tillæg i %)/i;
-const MK_VAT = /\b(moms|vat|mwst|ust|mva|iva|tva|tax)\b/i;
+const MK_VAT = /(moms|merværdi|\bvat\b|value added|mwst|\bust\b|umsatzsteuer|mehrwertsteuer|\bmva\b|merverdiavgift|mervärdes|\biva\b|i\.v\.a|\btva\b|t\.v\.a|\btax\b|\bbtw\b|\balv\b|\bgst\b)/i;
+// about VAT, but not a VAT amount: the amount it is worked out on, a sum with or without it, a part that has none
+const MK_NOVAT = /(momsfri|moms-fri|uden moms|u\/moms|eks(kl)?\.? ?moms|ex\.? ?moms|excl|exkl|ohne|sans|sin iva|free|zero|inkl\.? ?moms|incl|inkl|med moms|m\/moms|grundlag|pligtig|basis|\bbase\b|netto)/i;
 const MK_NET = /(netto ?pris|nettopris|net price|netto)/i;
-// Numbers in a run: the decimal mark is worked out per document (1.234,56 or 1,234.56).
-function mkTokens(str, dec) {
-  const th = dec === ',' ? '[.\\u00a0\\u202f]' : '[,\\u00a0\\u202f]', d = dec === ',' ? ',' : '\\.';
-  const re = new RegExp(`(?<![\\w.,/-])([-−])?(\\d{1,3}(?:${th}\\d{3})*)(?:${d}(\\d+|-))?(-(?=\\s|$))?(?![\\w/]|[.,]\\d)`, 'g');
+// a sum carried from the foot of one page to the top of the next
+const MK_CARRY = /(transport|overf[øo]r|carried|brought forward|übertrag|report\b|suma y sigue|fortsættes)/i;
+// rounding to whole kroner (or 50 øre) at the end
+const MK_ROUND = /(afrund|avrund|rounding|rundung|redondeo|arrondi)/i;
+// what the columns of the lines are called, for telling a quantity from a price when both have two decimals
+const MK_HEAD = { qty: /^(antal|ant\.?|stk\.?|mængde|kvantum|qty\.?|quantity|menge|anzahl|antall|kvantitet|cantidad|cant\.?|quantité|qté)\b/i, price: /(pris|price|preis|precio|prix|\bá\b|p\.u\.)/i, amount: /(beløb|i ?alt|total|amount|betrag|gesamt|summe?\b|belopp|importe|montant)/i };
+// the rates at home, for a VAT amount that is a little off and has no rate beside it
+const MK_HOME = { da: [25], sv: [25, 12, 6], no: [25, 15, 12], de: [19, 7], fr: [20, 10, 5.5, 2.1], es: [21, 10, 4], en: [20, 25, 21, 19, 5] };
+// VAT rates in use; a rate written on the page is always taken first
+const MK_RATES = [25, 20, 21, 19, 12, 6, 7, 10, 15, 5.5, 24, 23, 22, 18, 17, 16, 14, 13.5, 13, 9.5, 9, 8.1, 8, 7.7, 5, 4.8, 4, 3.8, 3, 2.6, 2.5, 2.1];
+// Numbers in a run: the decimal mark is worked out per document (1.234,56 or 1,234.56). Thousands are written
+// with a mark (12.345,67), with a space (12 345,67: only where the document writes them so) or not at all
+// (12345,67). A space that was put in between two pieces of text is never part of a number.
+function mkTokens(str, dec, o = {}) {
+  let s = str;
+  if (o.joins && o.joins.length) { const a = [...s]; for (const i of o.joins) if (a[i] === ' ') a[i] = '\u0001'; s = a.join(''); }
+  const th = (dec === ',' ? '[.\\u00a0\\u202f' : '[,\\u00a0\\u202f') + (o.space ? ' ' : '') + ']', d = dec === ',' ? ',' : '\\.';
+  const re = new RegExp(`(?<![\\w.,/-])([-−])?(\\d{1,3}(?:${th}\\d{3})+|\\d+)(?:${d}(\\d+|-))?(-(?=\\s|$))?(?![\\w/]|[.,]\\d)`, 'g');
   const out = [];
-  for (const m of str.matchAll(re)) {
-    const [raw, neg, int, frac, negAfter] = m, rest = str.slice(m.index + raw.length);
+  for (const m of s.matchAll(re)) {
+    const [raw, neg, int, frac, negAfter] = m, rest = s.slice(m.index + raw.length);
     const pct = /^\s*%/.test(rest);
     const kind = pct ? 'pct' : frac === '-' ? 'money' : frac && frac.length === 2 ? 'money' : frac ? 'num' : 'int';
     const v = parseFloat(int.replace(/\D/g, '') + '.' + (frac && frac !== '-' ? frac : '0')) * (neg || negAfter ? -1 : 1);
@@ -984,31 +1003,44 @@ const mkRound = (v, places) => { const k = 10 ** places; return Math.round((v + 
 function mkFormat(v, t) {
   const f = t.fmt, a = Math.abs(v), places = t.places, k = 10 ** places;
   const n = Math.round(a * k + 1e-9), whole = Math.floor(n / k), part = String(n % k).padStart(places, '0');
-  const sep = f.sep || (f.dec === ',' ? '.' : ','), int = whole >= 1000 || f.sep ? String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, sep) : String(whole);
+  // the document's own way with thousands (f.doc), which may be none at all
+  const sep = f.doc ? f.sep : f.sep || (f.dec === ',' ? '.' : ','), int = sep ? String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, sep) : String(whole);
   const num = int + (f.dash ? f.dec + '-' : places ? f.dec + part : '');
   if (v >= 0) return num;
   const m = f.neg || '-';
   return f.after ? num + m : m + num;
 }
-// The amount a row adds up to (the person may have pointed at another one).
-const mkTotal = row => row.forceTotal || row.money.at(-1);
+// The amount a row adds up to (the person may have pointed at another one): the one under the column
+// called "Beløb" if the columns have names, else the last amount in the row.
+const mkTotal = row => row.forceTotal || row.headTotal || row.money.at(-1);
 // A number's own place on the page, so a correction can be kept: page, run and position in the run.
 const mkKey = (P, t) => `${P.pg.id}|${Math.round(t.run.x)}|${Math.round(t.run.y)}|${t.i0}`;
 // A row's words without numbers, for remembering a correction on the next document from the same supplier.
 const mkLabelKey = row => row.words.toLowerCase().replace(/[^a-zæøåäöüéèß]+/g, ' ').trim();
 const mkRight = t => t.run.x + t.run.w * t.i1 / Math.max(1, t.run.str.length);
+const mkLeft = t => t.run.x + t.run.w * t.i0 / Math.max(1, t.run.str.length);
+const mkNear = (a, b, places = 2) => Math.abs(a - b) < (places >= 2 ? .05 : .6);
+const mkOrder = (pages, P, row) => pages.indexOf(P) * 1e6 - row.y;
 async function mkScan(ov = new Map(), rules = []) {
   // 1. Every row of every page, with its number tokens.
   const pages = [];
-  let commas = 0, dots = 0;
+  let commas = 0, dots = 0, marked = 0, spaced = 0, bare = 0;
   for (const pg of S.pages.filter(p => !p.deleted)) {
     const page = await S.docs[pg.doc].js.getPage(pg.index + 1);
     let tc; try { tc = await page.getTextContent(); } catch (e) { continue; }
     const runs = lineRuns(tc.items);
-    for (const r of runs) { commas += (r.str.match(/\d,\d{2}(?!\d)/g) || []).length; dots += (r.str.match(/\d\.\d{2}(?!\d)/g) || []).length; }
+    for (const r of runs) {
+      commas += (r.str.match(/\d,\d{2}(?!\d)/g) || []).length; dots += (r.str.match(/\d\.\d{2}(?!\d)/g) || []).length;
+      // how thousands are written: 12.345,67, 12 345,67 or 12345,67
+      marked += (r.str.match(/\d[.,\u00a0\u202f]\d{3}[.,]\d{2}(?!\d)/g) || []).length; bare += (r.str.match(/(?<![\d.,\u00a0\u202f ])\d{4,}[.,]\d{2}(?!\d)/g) || []).length;
+      for (const m of r.str.matchAll(/\d \d{3}[.,]\d{2}(?!\d)/g)) if (!(r.joins || []).includes(m.index + 1)) spaced++;
+    }
     pages.push({ pg, page, tc, runs, width: page.view[2] - page.view[0], left: page.view[0] });
   }
   const dec = commas >= dots ? ',' : '.';
+  const space = spaced > 0 && marked === 0, tokOpt = r => ({ space, joins: r.joins });
+  // the document's way with thousands, for amounts that grow past 999
+  const docSep = space ? ' ' : bare > marked ? '' : null;
   const blocks = [], sums = [];
   for (const P of pages) {
     const rows = [];
@@ -1020,29 +1052,51 @@ async function mkScan(ov = new Map(), rules = []) {
     rows.sort((a, b) => b.y - a.y);
     P.rows = rows;
     for (const row of rows) {
+      row.P = P;
       row.runs.sort((a, b) => a.x - b.x);
       row.toks = [];
-      row.runs.forEach((r, ri) => mkTokens(r.str, dec).forEach(t => {
+      row.runs.forEach((r, ri) => mkTokens(r.str, dec, tokOpt(r)).forEach(t => {
         // "-32,00" followed by a separate "%" run is a percentage too
         if (t.kind !== 'pct' && t.i1 === r.str.length && row.runs[ri + 1] && /^\s*%/.test(row.runs[ri + 1].str)) t.kind = 'pct';
+        if (docSep !== null && !t.fmt.sep) { t.fmt.sep = docSep; t.fmt.doc = true; }
         row.toks.push({ ...t, run: r });
       }));
       row.money = row.toks.filter(t => t.kind === 'money');
       row.label = row.runs.map(r => r.str).join(' ').replace(/\s+/g, ' ').trim();
-      row.words = row.runs.map(r => mkTokens(r.str, dec).reduceRight((s, t) => t.kind === 'pct' ? s : s.slice(0, t.i0) + s.slice(t.i1), r.str)).join(' ').replace(/\s+/g, ' ').trim();
+      row.words = row.runs.map(r => mkTokens(r.str, dec, tokOpt(r)).reduceRight((s, t) => t.kind === 'pct' ? s : s.slice(0, t.i0) + s.slice(t.i1), r.str)).join(' ').replace(/\s+/g, ' ').trim();
       row.x0 = row.runs[0].x - P.left;
     }
-    // 2. Lines (blocks) until the sums start: a sum row has its words in the right part of the page.
-    let cur = null, inSums = false;
-    for (const row of rows) {
-      const isSum = row.money.length && MK_SUMWORD.test(row.words) && !MK_SUBROW.test(row.words) && row.x0 > P.width * .35 && (blocks.length || cur);
-      if (isSum) { inSums = true; sums.push({ P, row, tok: row.money.at(-1) }); cur = null; continue; }
-      if (inSums) continue;
-      if (row.money.length) {
-        if (cur && MK_SUBROW.test(row.words)) cur.rows.push(row);
-        else { cur = { P, rows: [row], text: [], pct: 0 }; blocks.push(cur); }
-      } else if (cur && /[a-zæøå]{3}/i.test(row.words) && cur.text.length < 1 && !/^(ean|tun\.?nr|db\.?nr)/i.test(row.words)) cur.text.push(row);
+    // the names over the columns of the lines, where there are any: "Antal", "Pris", "Beløb"
+    const head = rows.find(row => !row.money.length && row.runs.filter(r => MK_HEAD.qty.test(r.str.trim()) || MK_HEAD.price.test(r.str) || MK_HEAD.amount.test(r.str)).length >= 2);
+    P.head = head ? head.runs.map(r => ({ x0: r.x, x1: r.x + r.w, kind: MK_HEAD.qty.test(r.str.trim()) ? 'qty' : MK_HEAD.price.test(r.str) ? 'price' : MK_HEAD.amount.test(r.str) ? 'amount' : '' })).filter(h => h.kind) : [];
+    // the amount under the column called "Beløb": the one whose right (or left) edge is nearest to the name's
+    for (const h of P.head.filter(h => h.kind === 'amount')) for (const row of rows) if (row !== head && row.y < head.y && row.money.length > 1 && !row.headTotal) {
+      const t = row.money.map(t => ({ t, d: Math.min(Math.abs(h.x1 - mkRight(t)), Math.abs(h.x0 - mkLeft(t))) })).sort((a, b) => a.d - b.d)[0];
+      if (t.d < 16) row.headTotal = t.t;
     }
+  }
+  // 2. Lines (blocks) until the sums start. The sums start at a row that is no line itself (no quantity × price)
+  // and holds the lines added up, or that is named as a sum and sits in the right part of the page, or that is
+  // the VAT of the lines. A sum carried over to the next page, or a line with quantity × price further down,
+  // means that the lines go on.
+  let cur = null, inSums = false;
+  const lineSum = () => blocks.reduce((s, b) => s + mkTotal(b.rows.at(-1)).v, 0);
+  for (const P of pages) for (const row of P.rows) {
+    if (!row.money.length) {
+      if (!inSums && cur && /[a-zæøå]{3}/i.test(row.words) && cur.text.length < 1 && !/^(ean|tun\.?nr|db\.?nr)/i.test(row.words)) cur.text.push(row);
+      continue;
+    }
+    const pair = mkPair(row), run = lineSum(), any = blocks.length > 0, word = MK_SUMWORD.test(row.words) && !MK_SUBROW.test(row.words);
+    const adds = any && Math.abs(run) > .005 && row.money.some(t => mkNear(t.v, run, t.places));
+    if (!inSums && !pair && adds && MK_CARRY.test(row.words)) { for (const t of row.money) sums.push({ P, row, tok: t }); cur = null; continue; }
+    if (!inSums && !pair && any) {
+      const vat = MK_VAT.test(row.words) && MK_RATES.some(r => mkNear(row.money.at(-1).v, run * r / 100));
+      if ((word && row.x0 > P.width * .35) || (adds && (blocks.length > 1 || word)) || vat) inSums = true;
+    }
+    if (inSums && pair) inSums = false; // a line again: what came before it was a sum on the way
+    if (inSums) { for (const t of row.money) sums.push({ P, row, tok: t }); cur = null; continue; }
+    if (cur && MK_SUBROW.test(row.words)) cur.rows.push(row);
+    else { cur = { P, rows: [row], text: [], pct: 0 }; blocks.push(cur); }
   }
   // Remembered corrections for this supplier, matched by a row's words and the number's column.
   let applied = 0;
@@ -1059,12 +1113,28 @@ async function mkScan(ov = new Map(), rules = []) {
   for (const b of blocks) {
     const first = b.rows[0]; first.pair = mkPair(first);
     for (const r of b.rows.slice(1)) r.pair = mkPair(r);
-    const cols = [first.pair && first.pair.q, first.pair && first.pair.u, first.forceUnit, mkTotal(first), ...first.money].filter(Boolean);
+    const cols = [first.pair && first.pair.q, first.pair && first.pair.u, first.pair && first.pair.gross && first.pair.gross.g, first.forceUnit, mkTotal(first), ...first.money].filter(Boolean);
     b.xq = Math.min(...cols.map(t => t.run.x));
     b.label = [leftOf(first.runs, b.xq), ...b.text.map(row => leftOf(row.runs, b.xq))].filter(Boolean).join(' · ') || first.words;
     b.total = mkTotal(b.rows.at(-1));
   }
-  for (const s of sums) s.label = leftOf(s.row.runs, s.tok.run.x).replace(/[:\s]+$/, '') || s.row.words;
+  // What a sum is called: the words before it in its row, or, in a footer across the page, the name over it.
+  for (const s of sums) {
+    const row = s.row, t = s.tok, at = row.toks.indexOf(t), prev = row.toks.slice(0, at).filter(x => x.kind === 'money').at(-1);
+    let text = '';
+    for (const r of row.runs) {
+      if (r.x > t.run.x || (prev && r.x < prev.run.x)) continue;
+      text += ' ' + r.str.slice(prev && r === prev.run ? prev.i1 : 0, r === t.run ? t.i0 : r.str.length);
+    }
+    s.words = text.replace(/\s+/g, ' ').trim();
+    if (!/[a-zæøåäöüß]{2}/i.test(s.words)) { // no words of its own: the name over it
+      const x0 = mkLeft(t), x1 = mkRight(t), over = s.P.rows.filter(w => w.y > row.y && w.y - row.y < row.size * 4).sort((a, b) => a.y - b.y)
+        .map(w => w.runs.filter(r => /[a-zæøåäöüß]{2}/i.test(r.str) && r.x < x1 + 4 && r.x + r.w > x0 - 4).sort((a, b) => Math.abs(a.x + a.w - x1) - Math.abs(b.x + b.w - x1))[0]).find(Boolean);
+      if (over) { s.words = over.str.replace(/\s+/g, ' ').trim(); s.above = true; } else s.words = row.words;
+    }
+    s.pcts = mkTokens(s.words, dec).filter(x => x.kind === 'pct').map(x => Math.abs(x.v));
+    s.label = s.words.replace(/[:\s]+$/, '') || row.words;
+  }
   // right- or left-aligned: amounts that share a right edge are a right-aligned column
   const runsWithMoney = [...new Set([...blocks.flatMap(b => b.rows), ...sums.map(s => s.row)].flatMap(r => r.toks.filter(t => t.kind !== 'pct').map(t => t.run)))];
   for (const r of runsWithMoney) {
@@ -1072,48 +1142,118 @@ async function mkScan(ov = new Map(), rules = []) {
     const sameRight = runsWithMoney.filter(o => o !== r && Math.abs(o.x + o.w - right) < 1.5).length, sameLeft = runsWithMoney.filter(o => o !== r && Math.abs(o.x - r.x) < 1.5).length;
     r.align = sameLeft > sameRight ? 'left' : 'right';
   }
-  return { blocks, sums, dec, pages, applied };
+  return { blocks, sums, dec, pages, applied, tokOpt };
 }
-// In a row, quantity × unit price = the row's amount tells which number is the quantity.
+// the name over a number's column: 'qty', 'price', 'amount' or ''
+function mkCol(P, t) {
+  if (!P || !P.head || !P.head.length) return '';
+  const x0 = mkLeft(t), x1 = mkRight(t);
+  const h = P.head.map(h => ({ h, d: Math.min(Math.abs(h.x1 - x1), Math.abs(h.x0 - x0)) })).filter(x => x.d < 16).sort((a, b) => a.d - b.d)[0];
+  return h ? h.h.kind : '';
+}
+// In a row, quantity × unit price = the row's amount tells which number is the quantity. Suppliers also print
+// a discount in per cent, a price per 100 or per 1000, or a net price beside the list price: the sum that
+// holds on the page is the one that is kept. Where a quantity is printed with two decimals like a price, the
+// names over the columns say which is which, and without names the quantity is the one to the left.
 function mkPair(row) {
-  const total = mkTotal(row);
+  const usual = mkTotal(row);
+  if (row.forceTotal || row.money.length < 3) return mkPairFor(row, usual);
+  // The line's amount is the one that quantity × price gives, plainly. Where the usual one (under "Beløb", or the
+  // last in the row) is not that, another one may be: the last can be the amount with VAT, or the line's VAT.
+  const plain = row.money.map(t => ({ t, p: mkPairFor(row, t) })).filter(x => x.p && x.p.per === 1 && !x.p.d);
+  const pick = plain.find(x => x.t === usual) || plain[0];
+  if (pick) { if (pick.t !== usual) row.headTotal = pick.t; return pick.p; }
+  return mkPairFor(row, usual);
+}
+function mkPairFor(row, total) {
   if (!total) return null;
-  const nums = row.toks.filter(t => t.kind !== 'pct' && t !== total);
+  const sized = t => /^\s*[x×]\s*\d/i.test(t.run.str.slice(t.i1)) || /\d\s*[x×]\s*$/i.test(t.run.str.slice(0, t.i0)); // "45 x 95": a size
+  const P = row.P, nums = row.toks.filter(t => t.kind !== 'pct' && t !== total && !sized(t));
   const units = row.forceUnit ? [row.forceUnit] : nums.filter(t => t.kind === 'money' || t.kind === 'num');
-  for (const u of units) for (const q of nums.filter(t => t !== u && (t.kind === 'int' || t.kind === 'num'))) {
-    if (q.v && Math.abs(u.v * q.v - total.v) <= .011 + Math.abs(total.v) * 5e-6) return { u, q };
+  const pcts = row.toks.filter(t => t.kind === 'pct' && t.v > 0 && t.v < 100);
+  const fits = (a, tol = .011) => Math.abs(a - total.v) <= tol + Math.abs(total.v) * 5e-6;
+  let best = null;
+  const take = (c, rank) => {
+    const cu = mkCol(P, c.u), cq = mkCol(P, c.q);
+    // the column called "Antal" is the quantity; without names, the quantity is the number nearest to the price, on its left
+    // (the same number further left is part of the description: "plade 12 mm", 12 stk)
+    const score = rank * 20 + (cq === 'qty' ? -8 : cq ? 3 : 0) + (cu === 'price' ? -3 : cu === 'qty' ? 8 : 0) + (mkLeft(c.q) < mkLeft(c.u) ? 0 : 1) + Math.min(3, Math.abs(mkRight(c.q) - mkLeft(c.u)) / 60);
+    if (!best || score < best.score) best = { ...c, score };
+  };
+  for (const u of units) for (const q of nums) {
+    if (q === u || !q.v) continue;
+    for (const per of [1, 100, 1000]) {
+      if (per > 1 && !new RegExp(per === 100 ? '(^|[^\\d.,])100(?![\\d.,]\\d|\\d)' : '(^|[^\\d.,])1[. ]?000(?![\\d.,]\\d|\\d)').test(row.label)) continue; // "pr. 100", "/1000"
+
+      if (fits(u.v * q.v / per)) take({ u, q, per }, per === 1 ? 0 : 1);
+      for (const d of pcts) if (fits(u.v * q.v * (1 - d.v / 100) / per)) take({ u, q, per, d }, per === 1 ? 2 : 3);
+    }
   }
-  return null;
+  if (!best) return null;
+  // a list price and its discount beside the net price: net = list × (1 − discount)
+  if (!best.d) for (const g of nums) for (const d of pcts) {
+    if (g !== best.u && g !== best.q && g.kind === 'money' && Math.abs(g.v * (1 - d.v / 100) - best.u.v) <= .0051 + 1e-9) best.gross = { g, d };
+  }
+  return best;
 }
 // The person's corrections (number → what it is), applied to what the scan found:
 // a line's amount, a fee (counted in the sums, no %), a unit price, a sum of a given kind, or nothing.
 function mkOverride(pages, blocks, sums, ov) {
-  if (!ov.size) return;
-  for (const P of pages) for (const row of P.rows) for (const t of row.toks) {
+  const order = (P, row) => mkOrder(pages, P, row);
+  if (ov.size) for (const P of pages) for (const row of P.rows) for (const t of row.toks) {
     const role = ov.get(mkKey(P, t)); if (!role) continue;
-    const b = blocks.find(x => x.rows.includes(row)), si = sums.findIndex(x => x.row === row);
-    const dropSum = () => { if (si >= 0) sums.splice(si, 1); };
+    const b = blocks.find(x => x.rows.includes(row)), si = sums.findIndex(x => x.tok === t);
+    const dropSum = () => { for (let i = sums.length - 1; i >= 0; i--) if (sums[i].row === row) sums.splice(i, 1); };
     const dropRow = () => { if (!b) return; if (b.rows[0] === row) blocks.splice(blocks.indexOf(b), 1); else b.rows.splice(b.rows.indexOf(row), 1); };
     const asBlock = () => { if (b) return b; const nb = { P, rows: [row], text: [], pct: 0 }; blocks.push(nb); return nb; };
-    if (role === 'none') { dropSum(); if (b && mkTotal(row) === t) dropRow(); else if (row.forceUnit === t) row.forceUnit = null; }
+    if (role === 'none') { if (si >= 0) sums.splice(si, 1); if (b && mkTotal(row) === t) dropRow(); else if (row.forceUnit === t) row.forceUnit = null; }
     else if (role === 'fee') { dropSum(); asBlock().fee = true; row.forceTotal = t; }
     else if (role === 'line') { dropSum(); const nb = asBlock(); nb.fee = false; row.forceTotal = t; }
     else if (role === 'unit') { dropSum(); asBlock(); row.forceUnit = t; }
-    else { dropRow(); if (si >= 0) Object.assign(sums[si], { tok: t, force: role }); else sums.push({ P, row, tok: t, force: role }); }
+    else { dropRow(); if (si >= 0) sums[si].force = role; else sums.push({ P, row, tok: t, force: role }); }
   }
-  const order = (P, row) => pages.indexOf(P) * 1e6 - row.y;
   blocks.sort((a, b) => order(a.P, a.rows[0]) - order(b.P, b.rows[0]));
-  sums.sort((a, b) => order(a.P, a.row) - order(b.P, b.row));
+  sums.sort((a, b) => order(a.P, a.row) - order(b.P, b.row) || a.tok.run.x - b.tok.run.x || a.tok.i0 - b.tok.i0);
 }
 // One row: the unit price takes the % and the amount becomes the new unit price × the quantity
-// (the quantity stays). Without a quantity, every amount takes the %.
+// (the quantity stays), with the row's own discount or "per 100" as on the page. Without a quantity,
+// every amount takes the %.
+const MK_MEASURE = /^\s*(mm|cm|dm|m|m2|m²|m3|m³|km|g|kg|t|ton|l|ltr|liter|ml|cl|dl|stk|pk|pcs|rl|ps|kWh|W|V|A|bar|°|"|')(?![\wæøå])/i;
+// The other amounts of a line that take the % too (a net price, a VAT amount of the line). Not the quantity, and
+// not a number in the description: a measure ("12,50 mm", "1,20 x 2,40 m") or anything left of the quantity.
+function mkAlso(row) {
+  const total = mkTotal(row), p = row.pair, edge = p ? Math.min(...[p.q, p.u, p.gross && p.gross.g].filter(Boolean).map(mkLeft)) - .5 : -Infinity;
+  return row.money.filter(t => {
+    if (t === total || (p && (t === p.q || t === p.u || (p.gross && t === p.gross.g)))) return false;
+    if (t === row.forceUnit) return true;
+    const after = t.run.str.slice(t.i1), before = t.run.str.slice(0, t.i0);
+    return mkLeft(t) >= edge && !MK_MEASURE.test(after) && !/^\s*[x×]\s*\d/i.test(after) && !/\d\s*[x×]\s*$/i.test(before);
+  });
+}
 function mkRow(row, f, out) {
   const total = mkTotal(row), pair = row.pair;
-  for (const t of row.money) if (t !== total) out.set(t, mkRound(t.v * f, t.places));
+  for (const t of mkAlso(row)) out.set(t, mkRound(t.v * f, t.places));
   if (row.forceUnit && row.forceUnit !== total) out.set(row.forceUnit, mkRound(row.forceUnit.v * f, row.forceUnit.places));
-  if (pair) { const nu = mkRound(pair.u.v * f, pair.u.places); out.set(pair.u, nu); out.set(total, mkRound(nu * pair.q.v, total.places)); }
+  if (pair) out.set(total, mkAmount(row, mkPrice(row, f, out), total));
   else out.set(total, mkRound(total.v * f, total.places));
+  // the line's own VAT amount, or its amount with VAT: the line's per cent of its new amount
+  const nt = out.get(total);
+  for (const t of mkAlso(row)) for (const p of row.toks) {
+    if (p.kind !== 'pct' || !(p.v > 0)) continue;
+    if (Math.abs(t.v - total.v * p.v / 100) <= .011) out.set(t, mkRound(nt * p.v / 100, t.places));
+    else if (Math.abs(t.v - total.v * (1 + p.v / 100)) <= .011) out.set(t, mkRound(nt * (1 + p.v / 100), t.places));
+  }
 }
+// the row's new unit price: its own price × f, or, beside a list price with a discount, the new list price less the discount
+function mkPrice(row, f, out, typed) {
+  const p = row.pair, g = p.gross;
+  let nu = typed != null ? mkRound(typed, p.u.places) : mkRound(p.u.v * f, p.u.places);
+  if (g && typed == null) { const ng = mkRound(g.g.v * f, g.g.places); out.set(g.g, ng); nu = mkRound(ng * (1 - g.d.v / 100), p.u.places); }
+  else if (g) out.set(g.g, mkRound(nu / (1 - g.d.v / 100), g.g.places));
+  out.set(p.u, nu);
+  return nu;
+}
+const mkAmount = (row, nu, total) => { const p = row.pair; return mkRound(nu * p.q.v * (p.d ? 1 - p.d.v / 100 : 1) / (p.per || 1), total.places); };
 // A percentage as a price factor. Tradespeople usually think in contribution margin (dækningsgrad):
 // 8 % DG means 8 % of the selling price is the margin, so the price is cost ÷ 0.92 (+8.7 %).
 // As a plain markup, 8 % is cost × 1.08. A minus is always a plain discount.
@@ -1122,23 +1262,9 @@ function mkFactor(scan, pct) {
   if (scan.basis === 'dg' && p > 0) return p < 100 ? 1 / (1 - p / 100) : 1;
   return 1 + p / 100;
 }
-// VAT is always the country's own rate, never worked out from the amounts: a rate written on the line
-// ("Moms 25 %") if it is one of the country's rates, else the country's rate closest to what the
-// amounts say, if it is close (rounding). Otherwise the VAT is left alone and the person is told.
-const VAT_RATES = { da: [25], sv: [25, 12, 6], no: [25, 15, 12], de: [19, 7], fr: [20, 10, 5.5, 2.1], es: [21, 10, 4], en: [25, 20, 21, 19, 5] };
-function mkVatRate(v, base, words, forced) {
-  const lang = (document.documentElement.lang || 'da').slice(0, 2), allowed = VAT_RATES[lang] || VAT_RATES.en;
-  const m = String(words || '').match(/(\d+(?:[.,]\d+)?)\s*%/), stated = m ? parseFloat(m[1].replace(',', '.')) : null;
-  if (stated != null && allowed.includes(stated)) return stated / 100;
-  const actual = base ? v / base * 100 : null;
-  if (actual == null) return forced ? allowed[0] / 100 : null;
-  const best = allowed.reduce((a, r) => (Math.abs(r - actual) < Math.abs(a - actual) ? r : a), allowed[0]);
-  return Math.abs(best - actual) <= .6 || forced ? best / 100 : null;
-}
 const mkUnit = row => row.forceUnit || (row.pair && row.pair.u) || null;
 function mkCompute(scan) {
   const out = new Map(); // token → new value
-  let oldSum = 0, newSum = 0;
   const asLine = scan.mode === 'line';
   for (const b of scan.blocks) {
     const [first, ...rest] = b.rows, G = mkTotal(first), unit = mkUnit(first);
@@ -1147,55 +1273,208 @@ function mkCompute(scan) {
     let f = asLine || b.fee ? 1 : mkFactor(scan, b.pct);
     if (over != null) f = unit && unit.v ? over / unit.v : G.v ? over / G.v : 1;
     mkRow(first, f, out);
-    if (over != null && unit && first.pair && first.pair.q) { out.set(unit, mkRound(over, unit.places)); out.set(G, mkRound(over * first.pair.q.v, G.places)); }
+    if (over != null && unit && first.pair) { const nu = first.pair.u === unit ? mkPrice(first, f, out, over) : mkRound(over, unit.places); out.set(unit, nu); out.set(G, mkAmount(first, nu, G)); }
     else if (over != null && !unit) out.set(G, mkRound(over, G.places));
     if (rest.length) {
       const G2 = out.get(G), last = b.rows.at(-1), N = mkTotal(last);
-      const disc = rest.filter(r => r !== last || !MK_NET.test(r.words)).map(r => mkTotal(r));
+      const discRows = rest.filter(r => r !== last || !MK_NET.test(r.words)), disc = discRows.map(r => mkTotal(r));
       // gross + discounts = net in the original: keep it so after the change
       const holds = last !== first && MK_NET.test(last.words) && Math.abs(G.v + disc.reduce((s, t) => s + t.v, 0) - N.v) < .03;
       for (const r of rest) for (const t of r.money) out.set(t, mkRound(t.v * f, t.places));
       if (holds) {
-        let s = G2;
-        for (const t of disc) { const nv = G.v ? mkRound(t.v * G2 / G.v, t.places) : t.v; out.set(t, nv); s += nv; }
-        out.set(N, mkRound(s, N.places));
+        // each discount with its per cent beside it is that per cent of what is left above it, on the page and
+        // afterwards; one without a per cent keeps its share
+        let was = G.v, now = G2;
+        for (const r of discRows) {
+          const t = mkTotal(r), p = r.toks.find(x => x.kind === 'pct' && Math.abs(Math.abs(t.v) - Math.abs(was * x.v / 100)) <= .011);
+          const nv = p ? mkRound(Math.sign(t.v) * Math.abs(now * p.v / 100), t.places) : G.v ? mkRound(t.v * G2 / G.v, t.places) : t.v;
+          out.set(t, nv); was += t.v; now += nv;
+        }
+        const N2 = mkRound(now, N.places); out.set(N, N2);
+        // a net price per unit beside the net amount: the net amount ÷ the quantity
+        const pr = first.pair, q = pr && pr.q;
+        if (q && q.v) for (const t of last.money) if (t !== N && Math.abs(t.v - N.v / q.v * (pr.per || 1)) <= .0051) out.set(t, mkRound(N2 / q.v * (pr.per || 1), t.places));
       }
     }
-    oldSum += b.total.v; newSum += out.get(b.total);
   }
   // "As its own line": the lines stay, one markup line is added and the sums include it.
-  let add = 0;
   // each line's markup (its own %), added together into the one line
-  let linePct = null;
-  if (asLine) {
+  let add = 0, linePct = null;
+  if (asLine && scan.blocks.length) {
     const places = scan.blocks[0].total.places, pcts = new Set(scan.blocks.filter(b => !b.fee).map(b => b.pct || 0));
-    for (const b of scan.blocks) if (!b.fee && b.over == null) add += mkRound(b.total.v * (mkFactor(scan, b.pct) - 1), places);
-    add = mkRound(add, places); newSum = mkRound(newSum + add, places);
+    for (const b of scan.blocks) { b.extra = !b.fee && b.over == null ? mkRound(b.total.v * (mkFactor(scan, b.pct) - 1), places) : 0; add += b.extra; }
+    add = mkRound(add, places);
     // the same % everywhere: the line can say which (not for DG, where the amount is not that % of the subtotal)
     if (pcts.size === 1 && !pcts.has(0) && scan.basis !== 'dg') linePct = [...pcts][0];
   }
-  // sums, by value
-  const results = [], near = (a, b) => Math.abs(a - b) < .05;
-  let vatOld = null, vatNew = null;
-  for (const s of scan.sums) {
-    const v = s.tok.v;
-    let nv = null, kind = '';
-    // a kind the person picked: subtotal, VAT (its own rate of the subtotal) or total (worked out below)
-    if (s.force === 'sub') { nv = newSum; kind = 'sub'; }
-    else if (s.force === 'vat') { const rate = mkVatRate(v, oldSum, s.row.words, true); nv = mkRound(rate * newSum, s.tok.places); kind = 'vat'; vatOld = v; vatNew = nv; }
-    else if (s.force === 'total') kind = 'total';
-    else if (near(v, oldSum)) { nv = newSum; kind = 'sub'; }
-    else if (MK_VAT.test(s.row.words) && oldSum) {
-      const rate = mkVatRate(v, oldSum, s.row.words);
-      if (rate) { nv = mkRound(rate * newSum, s.tok.places); kind = 'vat'; vatOld = v; vatNew = nv; }
-    }
-    if (!s.force && nv === null && vatOld !== null && near(v, oldSum + vatOld)) { nv = newSum + vatNew; kind = 'total'; }
-    if (!s.force && nv === null && vatOld === null && near(v, oldSum)) { nv = newSum; kind = 'sub'; }
-    if (nv !== null) out.set(s.tok, mkRound(nv, s.tok.places));
-    results.push({ s, kind, nv });
-  }
-  for (const x of results) if (x.s.force === 'total') { x.nv = mkRound(newSum + (vatNew || 0), x.s.tok.places); out.set(x.s.tok, x.nv); }
+  const results = mkSums(scan, out, add);
+  for (const x of results) if (x.nv !== null) out.set(x.s.tok, x.nv);
+  const oldSum = scan.blocks.reduce((s, b) => s + b.total.v, 0), newSum = scan.blocks.reduce((s, b) => s + out.get(b.total), 0) + add;
   return { out, oldSum, newSum, results, add, linePct };
+}
+// The sums under the lines. Each one is understood from its amount: what it adds up to on the page is what it
+// is made to add up to afterwards, whatever the supplier calls it and wherever it stands.
+//  - the lines added up, here or carried over to the next page;
+//  - an amount that is added and has no % of its own (freight, a fee, a payment on account): it stays as it is;
+//  - a discount or surcharge in per cent of the sum: the same per cent of the new sum;
+//  - VAT: the rate on the page (else the rate the amounts show) of what it is worked out on in the original,
+//    which may leave a fee out or take one in. The rate is never changed;
+//  - the sum before VAT, the total with VAT, what is left to pay, rounding to whole kroner.
+// A sum that cannot be explained is left alone and the person is told (kind ''). An amount in the text under
+// the sums that no sum uses is no sum ('unused').
+function mkSums(scan, out, add) {
+  const blocks = scan.blocks, N = blocks.length, at = (P, row) => mkOrder(scan.pages, P, row);
+  // (with the percentage as a line of its own, `ex` is the share of that line that belongs to each line)
+  const bl = blocks.map(b => ({ at: at(b.P, b.rows[0]), old: b.total.v, nw: out.get(b.total), ex: add ? b.extra || 0 : 0 }));
+  const upTo = s => bl.filter(b => b.at < at(s.P, s.row)).length;
+  const sumOf = (k, n, from = 0) => bl.slice(from, n).reduce((s, b) => s + b[k], 0);
+  const round = (v, t) => mkRound(v, t.places), near = (a, b, t) => mkNear(a, b, t ? t.places : 2);
+  // the same % on every line: then every sum that is a share of the lines grows by the same factor
+  const results = [];
+  const done = (s, kind, nv) => { const r = { s, kind, nv: nv == null ? null : round(nv, s.tok) }; results.push(r); return r; };
+  // sums on the way (carried over, or a section's own sum): the lines before them
+  const cuts = [...new Set(scan.sums.map(upTo))].sort((a, b) => a - b), tail = [];
+  for (const s of scan.sums) {
+    const n = upTo(s), from = cuts.filter(c => c < n).at(-1) || 0, v = s.tok.v;
+    if (n >= N) { tail.push(s); continue; }
+    if (near(v, sumOf('old', n), s.tok)) done(s, 'sub', sumOf('nw', n));
+    else if (from && near(v, sumOf('old', n, from), s.tok)) done(s, 'sub', sumOf('nw', n, from));
+    else done(s, s.force || MK_SUMWORD.test(s.words) ? '' : 'unused', null);
+  }
+  // the sums at the end
+  const L0 = sumOf('old', N), L1 = sumOf('nw', N) + add;
+  // the other amounts of the lines, column by column (a VAT amount per line, an amount with VAT per line), added up
+  const columns = [];
+  for (const b of blocks) for (const t of mkAlso(b.rows[0])) {
+    const x = mkRight(t); let c = columns.find(c => Math.abs(c.x - x) < 3); if (!c) columns.push(c = { x, old: 0, nw: 0, n: 0 });
+    c.old += t.v; c.nw += out.has(t) ? out.get(t) : t.v; c.n++;
+  }
+  const column = v => columns.find(c => c.n === N && N > 1 && Math.abs(c.old - v) < .005);
+  const adds = []; // amounts added on the way down: { s, old, nw, used, res }
+  const parts = []; // named sums of some of the lines ("Momspligtigt beløb"): { old, nw }
+  const vats = []; // VAT amounts added on top: { old, nw }
+  let vatLost = false; // a VAT amount that could not be explained: no total can be trusted after it
+  const live = () => adds.filter(a => !a.dead);
+  const net = k => (k === 'old' ? L0 : L1) + live().reduce((s, a) => s + a[k], 0);
+  const gross = k => net(k) + vats.reduce((s, v) => s + v[k], 0);
+  const subsets = list => { const r = [[]]; for (const x of list.slice(-6)) for (const y of r.slice()) r.push([...y, x]); return r.sort((a, b) => a.length - b.length); };
+  // an amount that is a sum of what is above it, perhaps without some amounts that turn out not to belong
+  const asSum = (s, base, kind, exact) => {
+    const loose = live().filter(a => !a.used);
+    for (const drop of exact ? [[]] : subsets(loose).filter(d => d.length)) {
+      if (!near(s.tok.v, base('old') - drop.reduce((x, a) => x + a.old, 0), s.tok)) continue;
+      for (const a of drop) { a.dead = true; a.res.kind = a.res.s.force ? '' : 'unused'; a.res.nv = null; }
+      for (const a of live()) a.used = true;
+      // rounded to whole kroner: the amount just above evens it out
+      const r = live().at(-1);
+      if (r && r.round) {
+        const step = [100, 50, 25, 10, 5].find(k => Math.abs(Math.round(s.tok.v * 100) % k) < 1e-6) || 1, bare = base('nw') - r.nw, due = Math.round(bare * 100 / step + 1e-9) * step / 100;
+        r.nw = mkRound(due - bare, r.s.tok.places); r.res.nv = r.nw;
+      }
+      return done(s, kind, base('nw'));
+    }
+    return null;
+  };
+  // every way of adding lines up (for up to 18 lines), to find the lines an amount is the sum of
+  let combos = null;
+  const lineSets = () => {
+    if (combos || N > 18 || N < 2) return combos || [];
+    combos = [];
+    for (let m = 1; m < (1 << N) - 1; m++) { let o = 0, n = 0; for (let i = 0; i < N; i++) if (m >> i & 1) { o += bl[i].old; n += bl[i].nw + bl[i].ex; } combos.push({ old: o, nw: n }); }
+    return combos.sort((a, b) => a.old - b.old);
+  };
+  // the lines that add up to v: only if every way of reaching v gives the same new sum (else it cannot be known)
+  const linesFor = (v, tol) => {
+    const c = lineSets(); let lo = 0, hi = c.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (c[m].old < v - tol) lo = m + 1; else hi = m; }
+    let hit = null;
+    for (let i = lo; i < c.length && c[i].old <= v + tol; i++) { if (hit && Math.abs(hit.nw - c[i].nw) > .005) return null; hit = hit || c[i]; }
+    return hit;
+  };
+  const rateOf = (s, v, bases) => {
+    const rates = s.pcts.length ? s.pcts : MK_RATES, tol = Math.max(.03, Math.min(.25, .006 * N));
+    for (const b of bases) for (const r of rates) if (b.old && Math.abs(v - b.old * r / 100) <= tol) return { r, b, incl: false };
+    // prices that include VAT ("heraf moms"): the VAT inside the amount
+    for (const b of bases.slice(0, 1)) for (const r of rates) if (b.old && Math.abs(v - b.old * r / (100 + r)) <= tol) return { r, b, incl: true };
+    return null;
+  };
+  const onTheWay = results.length;
+  tail.forEach((s, i) => {
+    const t = s.tok, v = t.v;
+    if (Math.abs(v) < .005 && !s.force && !MK_ROUND.test(s.words)) { done(s, 'unused', null); return; }
+    if (s.force === 'sub') { for (const a of live()) a.used = true; done(s, 'sub', net('nw')); return; }
+    if (s.force === 'total') { for (const a of live()) a.used = true; done(s, 'total', null).late = true; return; }
+    const isVat = s.force === 'vat' || (MK_VAT.test(s.words) && !MK_NOVAT.test(s.words));
+    const tol = Math.max(.03, Math.min(.25, .006 * N));
+    // 1. a sum of what is above it: with VAT or before VAT, the lines alone, or the same without an amount that
+    //    turns out not to belong. A total with VAT can also stand there with no VAT amount of its own.
+    if (!s.force && !MK_ROUND.test(s.words)) {
+      if (vats.length && asSum(s, gross, 'total', true)) return;
+      if (asSum(s, net, 'sub', true)) return;
+      if (live().length && near(v, L0, t)) { done(s, 'sub', L1); return; }
+      if (vats.length && asSum(s, gross, 'total')) return;
+      if (asSum(s, net, 'sub')) return;
+      const r = !vats.length && !isVat && (s.pcts.length ? s.pcts : MK_RATES).find(r => Math.abs(v - net('old') * (1 + r / 100)) <= tol);
+      if (r) { const nv = round(net('nw') * (1 + r / 100), t); for (const a of live()) a.used = true; vats.push({ old: v - net('old'), nw: nv - net('nw') }); done(s, 'total', nv); return; }
+    }
+    // 2. VAT: the same rate of the same base
+    // (also an amount with no such name that is exactly a common rate of the sum above it and is added in the total under it)
+    const byValue = !isVat && !s.force && v > 0 && !vats.length && !MK_SUBROW.test(s.words) && tail.slice(i + 1).some(o => near(o.tok.v, net('old') + v, o.tok))
+      && (s.pcts.length ? MK_RATES.includes(s.pcts[0]) : MK_RATES.slice(0, 13).some(r => Math.abs(v - net('old') * r / 100) <= tol));
+    if (isVat || byValue) {
+      if (vats.length && near(v, vats.reduce((x, y) => x + y.old, 0), t)) { done(s, 'vat', vats.reduce((x, y) => x + y.nw, 0)); return; } // the VAT named once more
+      const col = column(v); // the VAT of each line, added up
+      if (col) { for (const a of live()) a.used = true; vats.push({ old: v, nw: mkRound(col.nw, t.places) }); done(s, 'vat', col.nw); return; }
+      const comp = list => ({ old: L0 + list.reduce((x, a) => x + a.old, 0), nw: L1 + list.reduce((x, a) => x + a.nw, 0), list });
+      const bases = [comp(live()), comp([]), ...subsets(live()).filter(l => l.length && l.length < live().length).map(comp)];
+      // a fee that stands under the VAT but is part of what the VAT is worked out on
+      const next = tail.slice(i + 1, i + 3).filter(o => !o.force && Math.abs(o.tok.v) < Math.abs(L0) && !MK_VAT.test(o.words));
+      for (const l of subsets(next).filter(l => l.length)) { const e = l.reduce((x, o) => x + o.tok.v, 0); bases.push({ old: net('old') + e, nw: net('nw') + e, list: live(), later: true }); }
+      for (const p of parts) bases.push({ old: p.old, nw: p.nw, list: [] }); // VAT on the part of the lines that is named on the page
+      const hit = rateOf(s, v, bases);
+      if (hit && !(hit.b.later && !tail.slice(i + 1).some(o => near(o.tok.v, hit.b.old + v, o.tok)))) {
+        const nv = round(hit.incl ? hit.b.nw * hit.r / (100 + hit.r) : hit.b.nw * hit.r / 100, t);
+        for (const a of hit.b.list) a.used = true;
+        if (!hit.incl) vats.push({ old: v, nw: nv });
+        done(s, 'vat', nv); return;
+      }
+      // VAT on some of the lines only (the others have none, or another rate), with the rate written beside it:
+      // the lines whose sum fits that rate
+      for (const r of s.pcts) {
+        const part = linesFor(v * 100 / r, Math.max(.05, tol * 100 / r));
+        if (part) { const nv = round(part.nw * r / 100, t); vats.push({ old: v, nw: nv }); done(s, 'vat', nv); return; }
+      }
+      // a little off the rate on the page (the supplier's rounding, VAT worked out line by line): the rate still holds
+      for (const b of bases.slice(0, 2)) {
+        if (!b.old) continue;
+        // (the rate written beside it, else the rates of the country whose language the page is in: no guessing among all rates)
+        const real = v / b.old * 100, r = (s.pcts.length ? s.pcts : MK_HOME[(document.documentElement.lang || 'da').slice(0, 2)] || MK_HOME.en).reduce((a, r) => (Math.abs(r - real) < Math.abs(a - real) ? r : a));
+        if (Math.abs(r - real) <= .6) { const nv = round(b.nw * r / 100, t); for (const a of b.list) a.used = true; vats.push({ old: v, nw: nv }); done(s, 'vat', nv); return; }
+      }
+      // pointed out as VAT by the person, at a rate of its own: the same share of the sum before VAT
+      if (s.force === 'vat' && net('old')) { const nv = round(v * net('nw') / net('old'), t); for (const a of live()) a.used = true; vats.push({ old: v, nw: nv }); done(s, 'vat', nv); return; }
+      vatLost = true; done(s, '', null); return;
+    }
+    if (s.force) { done(s, '', null); return; }
+    if (v > 0 && v < L0 - .05 && MK_SUMWORD.test(s.words) && !MK_SUBROW.test(s.words) && !s.pcts.length) { const part = linesFor(v, .05); if (part) { parts.push(part); done(s, 'sub', part.nw); return; } }
+    // 3. an amount that is added: a discount or surcharge in per cent follows the sum, anything else stays as it is
+    const a = { s, old: v, nw: v, used: false, round: MK_ROUND.test(s.words) };
+    const p = s.pcts[0];
+    if (p) for (const ref of [[net('old'), net('nw')], [L0, L1]]) if (Math.abs(Math.abs(v) - Math.abs(ref[0]) * p / 100) <= .03) { a.nw = round(Math.sign(v) * Math.abs(ref[1]) * p / 100, t); a.part = true; break; }
+    a.res = done(s, a.part ? 'part' : a.round ? 'round' : 'fee', a.part ? a.nw : null);
+    adds.push(a);
+  });
+  for (const a of adds) if (!a.used && !a.dead) { a.res.kind = 'unused'; a.res.nv = null; }
+  // an amount with the name of a sum that nothing here explains is not passed over in silence
+  for (const x of results) if (x.kind === 'unused' && Math.abs(x.s.tok.v) > .005 && MK_SUMWORD.test(x.s.words) && !MK_SUBROW.test(x.s.words)) x.kind = '';
+  results.forEach((x, i) => { x.end = i >= onTheWay; });
+  for (const x of results) {
+    if (x.late) x.nv = round(gross('nw'), x.s.tok);
+    // after a VAT amount that was not understood, a total cannot be right
+    if (vatLost && x.kind === 'total') { x.kind = ''; x.nv = null; }
+    if (x.kind === 'round') { x.kind = 'fee'; }
+  }
+  return results;
 }
 async function mkApply(scan, res) {
   const pages = new Map();
@@ -1210,7 +1489,7 @@ async function mkApply(scan, res) {
   const byRun = new Map();
   const add = (P, row) => { for (const t of row.toks) if (res.out.has(t)) { const nv = res.out.get(t); if (Math.abs(nv - t.v) < 1e-9) continue; if (!byRun.has(t.run)) byRun.set(t.run, { P, toks: [] }); byRun.get(t.run).toks.push({ t, nv }); } };
   for (const b of scan.blocks) for (const row of b.rows) add(b.P, row);
-  for (const s of scan.sums) add(s.P, s.row);
+  for (const row of new Set(scan.sums.map(s => s.row))) add(row.P, row);
   let n = 0;
   for (const [r, { P, toks }] of byRun) {
     let text = r.str;
@@ -1233,8 +1512,9 @@ async function mkApply(scan, res) {
 async function mkLine(scan, res) {
   if (!res.add) return null;
   const pctTxt = res.linePct === null ? '' : String(res.linePct).replace('.', scan.dec);
-  const target = (res.results.find(x => x.kind === 'sub') || res.results[0] || {}).s;
-  const lastSum = scan.sums.filter(x => !target || x.P === target.P).sort((a, b) => a.row.y - b.row.y)[0];
+  const target = (res.results.find(x => x.end && x.kind === 'sub') || res.results.find(x => x.end && x.kind !== 'unused') || {}).s;
+  const real = res.results.filter(x => x.end && x.kind !== 'unused').map(x => x.s);
+  const lastSum = real.filter(x => !target || x.P === target.P).sort((a, b) => a.row.y - b.row.y)[0];
   const lastRow = scan.blocks.at(-1).rows.at(-1);
   const ref = target ? target.row : lastRow, P = target ? target.P : scan.blocks.at(-1).P;
   const tok = target ? target.tok : lastRow.money.at(-1), size = ref.size;
@@ -1312,7 +1592,8 @@ function mkRoles(scan, res) {
     if (row.pair) { roles.set(row.pair.u, 'unit'); if (row.pair.q) roles.set(row.pair.q, 'qty'); }
     if (row.forceUnit) roles.set(row.forceUnit, 'unit');
     // every other amount in a line's rows takes the % too (a net price under a discount, say)
-    for (const t of row.money) if (!roles.has(t) && t !== mkTotal(row)) roles.set(t, b.fee ? 'fee' : 'unit');
+    for (const t of mkAlso(row)) if (!roles.has(t)) roles.set(t, b.fee ? 'fee' : 'unit');
+    if (row.pair && row.pair.gross) roles.set(row.pair.gross.g, 'unit');
     roles.set(mkTotal(row), b.fee ? 'fee' : 'line');
   }
   for (const x of res.results) roles.set(x.s.tok, x.kind || 'odd');
@@ -1321,7 +1602,7 @@ function mkRoles(scan, res) {
 async function mkReview(st) {
   const d = document.createElement('dialog');
   d.className = 'pw-dialog mk-review';
-  d.innerHTML = `<div class="mk-rv-top"><h2>${esc(T('mk.rvTitle'))} <span class="beta">${esc(T('beta'))}</span></h2><span class="mk-rv-hint" id="mkRvHint"></span></div>
+  d.innerHTML = `<div class="mk-rv-top"><h2>${esc(T('mk.rvTitle'))}</h2><span class="mk-rv-hint" id="mkRvHint"></span></div>
     <div class="mk-rv-body"><div class="mk-rv-pages" id="mkRvPages"></div><div class="mk-rv-side" id="mkRvSide"></div></div>`;
   document.body.appendChild(d);
   let fixing = st.mine.length > 0;
@@ -1364,7 +1645,7 @@ async function mkReview(st) {
       }
     }
     const lines = scan.blocks.filter(b => !b.fee).length, fees = scan.blocks.filter(b => b.fee).length;
-    const sumTxt = res.results.map(x => `<li>${esc(x.s.label || T('mk.sum'))}${x.kind && (x.s.label || '').toLowerCase() === roleName(x.kind).toLowerCase() ? '' : ':'} ${x.kind ? ((x.s.label || '').toLowerCase() === roleName(x.kind).toLowerCase() ? '' : esc(roleName(x.kind))) + ' ✓' : `<span class="mk-rv-bad">${esc(T('mk.rvOdd'))}</span>`}</li>`).join('');
+    const sumTxt = res.results.filter(x => x.kind !== 'unused').map(x => `<li>${esc(x.s.label || T('mk.sum'))}${x.kind && (x.s.label || '').toLowerCase() === roleName(x.kind).toLowerCase() ? '' : ':'} ${x.kind ? ((x.s.label || '').toLowerCase() === roleName(x.kind).toLowerCase() ? '' : esc(roleName(x.kind))) + ' ✓' : `<span class="mk-rv-bad">${esc(T('mk.rvOdd'))}</span>`}</li>`).join('');
     side.innerHTML = `<div class="mk-rv-card"><h3>${esc(T('mk.rvRead'))}</h3>
         <div class="mk-rv-legend">${['unit', 'line', 'qty', 'sub', 'fee', 'unused'].map(r => `<span><i class="mk-sw r-${r}"></i>${esc(T('mk.lg.' + r))}</span>`).join('')}</div>
         <ul class="mk-rv-sum"><li>${esc(T('mk.rvLines', { n: lines }))}${fees ? ' · ' + esc(T('mk.rvFees', { n: fees })) : ''}</li>${sumTxt || `<li>${esc(T('mk.rvNoSums'))}</li>`}</ul>
@@ -1434,7 +1715,7 @@ async function mkDialog(st) {
     : `<tr><td class="mk-desc" title="${esc(b.label)}">${esc(b.label)}</td><td class="mk-num">${esc(fmt(b.total.v, b.total))}</td><td class="mk-pct"><input type="text" inputmode="decimal" data-i="${i}" aria-label="${esc(T('mk.pctFor', { name: b.label.slice(0, 40) }))}" placeholder="0"> %</td><td class="mk-unit">${mkUnit(b.rows[0]) ? `<input type="text" inputmode="decimal" data-u="${i}" aria-label="${esc(T('mk.unitFor', { name: b.label.slice(0, 40) }))}" placeholder="${esc(fmt(mkUnit(b.rows[0]).v, mkUnit(b.rows[0])))}">` : ''}</td><td class="mk-num mk-new" data-new="${i}"></td></tr>`;
   const canKeep = st.mine.length && st.found.keys.length;
   d.innerHTML = `<form method="dialog">
-    <h2>${esc(T('mk.title'))} <span class="beta">${esc(T('beta'))}</span>${st.mine.length ? ` <span class="mk-mine">${esc(T('mk.mineN', { n: st.mine.length }))}</span>` : ''}</h2>
+    <h2>${esc(T('mk.title'))}${st.mine.length ? ` <span class="mk-mine">${esc(T('mk.mineN', { n: st.mine.length }))}</span>` : ''}</h2>
     <div class="mk-beware" role="note"><strong>${esc(T('mk.bewareH'))}</strong> ${esc(T('mk.beware'))}</div>
     <div class="mk-mode" role="radiogroup" aria-label="${esc(T('mk.how'))}">
       <label><input type="radio" name="mkMode" value="each" checked> <span><b>${esc(T('mk.each'))}</b>${esc(T('mk.eachD'))}</span></label>
@@ -1468,8 +1749,8 @@ async function mkDialog(st) {
     d.querySelector('.mk-new-h').textContent = T(asLine ? 'mk.lineAdd' : 'mk.new');
     const lineName = res.linePct === null ? T('mk.lineLabelMix') : T('mk.lineLabel', { p: String(res.linePct).replace('.', scan.dec) });
     const tok0 = scan.blocks[0].total;
-    d.querySelector('#mkSums').innerHTML = (res.add ? `<dt>${esc(lineName)}</dt><dd><b>+ ${esc(fmt(res.add, tok0))}</b></dd>` : '') + res.results.map(x => `<dt>${esc(x.s.label || T('mk.sum'))}</dt><dd><s>${esc(fmt(x.s.tok.v, x.s.tok))}</s> → <b>${esc(x.nv === null ? fmt(x.s.tok.v, x.s.tok) : fmt(x.nv, x.s.tok))}</b></dd>`).join('');
-    const odd = res.results.filter(x => x.nv === null).length, w = d.querySelector('#mkWarn');
+    d.querySelector('#mkSums').innerHTML = (res.add ? `<dt>${esc(lineName)}</dt><dd><b>+ ${esc(fmt(res.add, tok0))}</b></dd>` : '') + res.results.filter(x => x.kind === '' || (x.nv !== null && x.kind !== 'unused')).map(x => `<dt>${esc(x.s.label || T('mk.sum'))}</dt><dd><s>${esc(fmt(x.s.tok.v, x.s.tok))}</s> → <b>${esc(x.nv === null ? fmt(x.s.tok.v, x.s.tok) : fmt(x.nv, x.s.tok))}</b></dd>`).join('');
+    const odd = res.results.filter(x => x.kind === '').length, w = d.querySelector('#mkWarn');
     const over = scan.basis === 'dg' && scan.blocks.some(b => b.pct >= 100);
     w.hidden = !odd && !over; w.textContent = [over ? T('mk.dg100') : '', odd ? T('mk.odd', { n: odd }) : ''].filter(Boolean).join(' ');
     return res;
@@ -3058,6 +3339,7 @@ async function verifyGone(bytes, gone) {
 }
 
 // ---------- open ----------
+const SHORT = 3; // pages
 async function open(files, opt = {}) {
   S = { docs: [], pages: [], texts: [], blocks: [], paras: false, edits: [], boxes: [], fields: [], fielding: false, fieldKind: 'text', images: [], marks: [], watermark: null, pageNums: null, zoom: 1, marking: false, markTool: 'hl', markColor: 'yellow', search: null, placing: null, redacting: false, editing: false, values: {}, view: 'grid', current: null, adding: false, dirty: false, size: 12 };
   thumbCache.clear(); textCache.clear(); libDocs.clear(); pathCache.clear();
@@ -3073,6 +3355,9 @@ async function open(files, opt = {}) {
   // Tool pages that open straight at one job: sign, page numbers, watermark, filling in a form.
   if (['sign', 'nums', 'wm', 'form', 'makeform'].includes(opt.action) && S.pages.length) { S.view = 'page'; S.current = S.pages[0].id; }
   if (opt.action === 'makeform') S.fielding = true; // the Make a fillable PDF page opens ready to draw fields
+  // A short PDF opened just to be edited starts on its first page, with the text tools at hand: that is what most people
+  // come for. The overview of the pages is one button away, and it is still where longer PDFs and the page tools start.
+  if (S.view === 'grid' && !opt.action && files.length === 1 && S.pages.length && S.pages.length <= SHORT) { S.view = 'page'; S.current = S.pages[0].id; }
   render();
   if (opt.action === 'sign') openSign();
   else if (opt.action === 'nums' || opt.action === 'wm') openStamps(opt.action);

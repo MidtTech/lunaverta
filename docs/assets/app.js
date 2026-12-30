@@ -77,7 +77,9 @@ const OUT = {
   meta: { k: '--c-doc', tool: true }, images: { k: '--c-image', tool: true }, nup: { k: '--c-doc', tool: true }, crop: { k: '--c-doc', tool: true }, headfoot: { k: '--c-doc', tool: true }
 };
 // Tools (merge, split, shrink, clean) are named in words; formats by extension.
-const label = t => (OUT[t] && OUT[t].tool ? T('tgt.' + t).toUpperCase() : t.toUpperCase());
+// Word and Excel are what people call the files; the other formats are known by their letters
+const NICE = { docx: 'Word', xlsx: 'Excel', md: 'Markdown' };
+const label = t => (OUT[t] && OUT[t].tool ? T('tgt.' + t) : NICE[t] || t).toUpperCase();
 const ORDER = ['vshrink','edit','redact','ocr','merge','altmerge','split','extract','shrink','protect','unlock','blank','flatten','grey','repair','meta','images','nup','crop','headfoot','png','jpg','webp','gif','pdf','docx','html','md','txt','xlsx','csv','json','mp3','wav','ico','bmp','imgedit','scan','clean'];
 const MIME_KIND = [[/^image\//, 'image'], [/^application\/pdf/, 'pdf'], [/^audio\//, 'audio'], [/^video\//, 'video'],
   [/presentationml/, 'slides'], [/mspublisher/, 'publisher'], [/(spreadsheet|excel|csv|json|tab-separated)/, 'data'], [/(wordprocessingml|markdown|^text\/plain|^text\/html)/, 'doc']];
@@ -2865,6 +2867,7 @@ function preparing(files) {
     setTimeout(() => { el.classList.remove('show'); setTimeout(() => { el.remove(); resolve(); }, 180); }, seen ? 600 : 1500);
   });
 }
+const sizeText = it => (it.pages ? T('job.pages', { n: it.pages }) + ' · ' : '') + fmtSize(it.file.size);
 function renderTray() {
   const t = $('tray');
   t.innerHTML = '';
@@ -2876,7 +2879,7 @@ function renderTray() {
     if (pic && it.kind === 'image' && !it.thumb) it.thumb = URL.createObjectURL(it.file);
     if (pic && it.kind === 'pdf' && !it.thumb && !it.thumbing) { it.thumbing = true; pdfThumb(it.file, 64).then(r => { it.thumb = r.url; it.pages = r.pages; if (tray.includes(it)) renderTray(); }).catch(() => {}); }
     const idx = tray.indexOf(it), name = esc(it.file.name), up = esc(T('tray.up', { name: it.file.name })), off = esc(T('tray.remove', { name: it.file.name }));
-    el.innerHTML = `${pic && it.thumb ? `<img class="chip-pg" src="${it.thumb}" alt="">` : '<span class="dot"></span>'}<span class="nm" title="${name}">${name}</span><span class="sz">${it.pages ? esc(T('job.pages', { n: it.pages })) + ' · ' : ''}${fmtSize(it.file.size)}</span>${many && idx > 0 ? `<button type="button" class="chip-up" aria-label="${up}" title="${up}">${ICO.up}</button>` : ''}<button type="button" class="chip-x" aria-label="${off}" title="${off}">${ICO.x}</button>`;
+    el.innerHTML = `${pic && it.thumb ? `<img class="chip-pg" src="${it.thumb}" alt="">` : '<span class="dot"></span>'}<span class="nm" title="${name}">${name}</span><span class="sz">${esc(sizeText(it))}</span>${many && idx > 0 ? `<button type="button" class="chip-up" aria-label="${up}" title="${up}">${ICO.up}</button>` : ''}<button type="button" class="chip-x" aria-label="${off}" title="${off}">${ICO.x}</button>`;
     el.querySelector('.chip-x').onclick = () => { tray = tray.filter(x => x !== it); if (it.thumb && it.kind === 'image') URL.revokeObjectURL(it.thumb); renderTray(); };
     const upBtn = el.querySelector('.chip-up'); if (upBtn) upBtn.onclick = () => { tray.splice(idx, 1); tray.splice(idx - 1, 0, it); renderTray(); const b = $('tray').children[idx - 1]?.querySelector('.chip-up, .chip-x'); if (b) b.focus(); };
     if (tray.length > 1) { // drag files to set the order, which a merge follows
@@ -2901,19 +2904,63 @@ function renderTray() {
   $('targets').hidden = !targets.length;
   // the tool in use gets a button of its own above the other choices
   const row = $('targetRow'), first = $('targetMain'); row.innerHTML = first.innerHTML = '';
+  // The rest come in two sets: what can be done to the file, and what it can be made into. The one most people
+  // want for this kind of file has the main button's colour, unless the page's own tool already has it.
+  const sets = { fix: [], make: [] }, main = targets.includes(PRESET) ? '' : likely(tray, targets);
   for (const tg of targets) {
     const b = document.createElement('button'), own = tg === PRESET;
-    b.type = 'button'; b.className = 'tgt' + (own ? ' preset' : ''); b.textContent = OUT[tg].tool ? T('tgt.' + tg) : tg.toUpperCase();
+    b.type = 'button'; b.className = 'tgt' + (own ? ' preset' : tg === main ? ' likely' : ''); b.textContent = OUT[tg].tool ? T('tgt.' + tg) : NICE[tg] || tg.toUpperCase();
     b.onclick = () => runBatch(tray.map(x => x.file), tg);
     b.onmouseenter = b.onfocus = () => tip(tg); b.onmouseleave = b.onblur = () => tip();
-    (own ? first : row).appendChild(b);
+    if (own) first.appendChild(b); else sets[OUT[tg].tool ? 'fix' : 'make'].push(b);
   }
-  first.hidden = !first.childElementCount; $('targetLabel').textContent = T(tray.length > 1 ? 'convertAll' : 'rd.pick'); tip();
+  const both = sets.fix.length && sets.make.length;
+  for (const k of ['fix', 'make']) {
+    if (!sets[k].length) continue;
+    const name = k === 'fix' ? T('pick.fix') : T(tray.length > 1 ? 'convertAll' : both ? 'pick.make' : 'rd.pick');
+    const set = document.createElement('div'), label = document.createElement('p'), btns = document.createElement('div');
+    set.className = 'target-set'; set.setAttribute('role', 'group'); set.setAttribute('aria-label', name);
+    label.className = 'targets-label'; label.textContent = name; label.setAttribute('aria-hidden', 'true');
+    btns.className = 'target-row'; btns.append(...sets[k]); set.append(label, btns); row.appendChild(set);
+  }
+  first.hidden = !first.childElementCount; tip();
   $('files').classList.toggle('order', PRESET === 'merge' || PRESET === 'altmerge');
+  peek();
   workScreen();
 }
+const LIKELY = { pdf: ['edit'], image: ['jpg', 'pdf'], doc: ['pdf'], data: ['pdf'], slides: ['pdf'], publisher: ['pdf'], audio: ['mp3', 'wav'], video: ['vshrink'] };
+function likely(items, targets) {
+  if (!items.length) return '';
+  if (items.length > 1 && targets.includes('merge')) return 'merge';
+  const k = items[0].kind; if (items.some(x => x.kind !== k)) return '';
+  const list = k === 'data' && items.every(x => /^(csv|tsv|json)$/.test(ext(x.file.name))) ? ['xlsx'] : LIKELY[k] || [];
+  return list.find(t => targets.includes(t)) || '';
+}
+// One file on the working screen: the top of its first page (or the picture itself) is shown under the choices, so it is
+// plain which file this is. It waits a moment, because on a tool's own page the result is on its way by then.
+const PEEK_MAX = 50 * 1048576;
+let peekFor = null;
+function peek() {
+  const box = $('peek'), img = $('peekImg'), it = tray.length === 1 && (tray[0].kind === 'pdf' || tray[0].kind === 'image') && tray[0].file.size <= PEEK_MAX ? tray[0] : null;
+  const show = url => { box.classList.toggle('pic', it.kind === 'image'); if (img.getAttribute('src') !== url) img.src = url; box.hidden = false; };
+  if (!it) { peekFor = null; box.hidden = true; img.removeAttribute('src'); return; }
+  if (it.kind === 'image') { if (!it.thumb) it.thumb = URL.createObjectURL(it.file); peekFor = it; show(it.thumb); return; }
+  if (it.peek) { peekFor = it; show(it.peek); return; }
+  if (peekFor !== it) { box.hidden = true; img.removeAttribute('src'); }
+  if (it.peeking) return;
+  it.peeking = true; peekFor = it;
+  setTimeout(() => {
+    if (tray[0] !== it || tray.length !== 1 || jobs.length) { it.peeking = false; return; }
+    pdfThumb(it.file, 720).then(r => {
+      it.peek = r.url; it.pages = r.pages;
+      if (tray[0] !== it || tray.length !== 1) return;
+      peek(); const sz = $('tray').querySelector('.sz'); if (sz) sz.textContent = sizeText(it); // the list is left as it is: someone may be on a button in it
+    }).catch(() => { /* locked, damaged or too old a browser: no picture */ });
+  }, 250);
+}
+$('peekImg').addEventListener('error', () => { $('peek').hidden = true; }); // a picture this browser can't show (HEIC in most)
 // One line under the choices that says what the one under the pointer does
-function tip(t) { const k = 'rd.' + t; $('targetTip').textContent = !t ? '' : T(k) !== k ? T(k) : T('rd.format', { t: label(t) }); }
+function tip(t) { const k = 'rd.' + t; $('targetTip').textContent = !t ? '' : T(k) !== k ? T(k) : T('rd.format', { t: NICE[t] || label(t) }); }
 // Small icons for the buttons in the lists
 const ico = d => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICO = { up: ico('M12 19V5m-6 6 6-6 6 6'), x: ico('M6 6l12 12M18 6 6 18'), more: ico('M5 12h.01M12 12h.01M19 12h.01').replace('stroke-width="2"', 'stroke-width="3"') };
@@ -3150,7 +3197,7 @@ function renderJob(j, isNew) {
   // "75 % smaller" is already said with the sizes, so it is not said twice
   const note = [j.made ? T('xl.made', j.made) : '', j.noteKey && !(pct >= 1 && /\.saved$/.test(j.noteKey)) ? T(j.noteKey, j.noteVars) : '', j.pages ? T('job.pages', { n: j.pages }) : ''].filter(Boolean).join(' · ');
   const next = j.status === 'done' ? nextSteps(j) : [];
-  const what = j.what || `${srcExt.toUpperCase()} → ${OUT[j.target].tool ? T('tgt.' + j.target) : j.target.toUpperCase()}`, btn = (cls, text, main) => `<button class="btn sm ${cls}${main ? ' primary' : ''}" type="button">${esc(text)}</button>`;
+  const what = j.what || `${NICE[srcExt] || srcExt.toUpperCase()} → ${OUT[j.target].tool ? T('tgt.' + j.target) : NICE[j.target] || j.target.toUpperCase()}`, btn = (cls, text, main) => `<button class="btn sm ${cls}${main ? ' primary' : ''}" type="button">${esc(text)}</button>`;
   const cont = T('next.h').replace(/[\s\u00a0]*:$/, '');
   const acts = j.status === 'working' ? btn('ghost stop', T('job.stop'))
     : j.status === 'done' ? (next.length ? `<button class="btn sm ghost more" type="button" aria-expanded="false" aria-label="${esc(cont)}" title="${esc(cont)}">${ICO.more}</button>` : '') + (canShareFiles ? btn('ghost share', T('job.share')) : '') + (j.adjust ? btn('ghost adjust', T('xl.adjust')) : '') + btn('save', T(j.saved ? 'job.saved' : 'job.save'), !j.saved)
@@ -3326,6 +3373,19 @@ function recentTools() {
 }
 document.addEventListener('lv-files', rememberTool);
 
+// The tabs over the quote on the front page are a strip to swipe on a phone: an arrow shows at the edge while more of them
+// wait to the right, and a tab that is chosen comes fully into view.
+const demoTabs = document.querySelector('.demo-acts');
+if (demoTabs) {
+  const more = () => demoTabs.classList.toggle('more', demoTabs.scrollWidth - demoTabs.clientWidth - demoTabs.scrollLeft > 2); // at the very end the fade lies over nothing
+  demoTabs.addEventListener('scroll', more, { passive: true }); addEventListener('resize', more); more();
+  demoTabs.addEventListener('change', e => {
+    const tab = e.target.closest('label'); if (!tab || demoTabs.scrollWidth <= demoTabs.clientWidth) return;
+    const box = demoTabs.getBoundingClientRect(), r = tab.getBoundingClientRect();
+    demoTabs.scrollTo({ left: demoTabs.scrollLeft + r.left - box.left - (box.width - r.width) / 2, behavior: 'smooth' });
+  });
+}
+
 // Settings: which ones matter when a file of this kind becomes this format
 const PIC = ['image', 'pdf', 'video'];
 const OPT_USE = {
@@ -3339,13 +3399,23 @@ const OPT_USE = {
 };
 const ONE_KIND = { 'heic-to-jpg': 'image', 'png-to-jpg': 'image', 'webp-to-jpg': 'image', 'pdf-to-jpg': 'pdf', 'images-to-pdf': 'image', 'word-to-pdf': 'doc', 'excel-to-pdf': 'data', 'powerpoint-to-pdf': 'slides', 'publisher-to-pdf': 'publisher', 'video-to-mp3': 'video' };
 const usesOf = j => j.uses || (j.src ? [[kindOf(j.src), j.target]] : []);
+// On the working screen a setting is shown once its format is chosen: by the page's own tool, or by a result that
+// has been made (it can be made again with new settings). Before that, one line says that they will come.
+// The exception decides what is made, not how: several pictures can become one PDF or one each, so that choice is there from the start.
+const DECIDES = { merge: () => tray.filter(x => x.kind === 'image').length > 1 };
 function relevantOptions() {
-  const on = root.classList.contains('working'), pairs = on ? [...jobs.flatMap(usesOf), ...tray.flatMap(x => (PRESET ? [PRESET] : targetsFor(x.file)).map(t => [x.kind, t]))]
+  const on = root.classList.contains('working'), could = on && !PRESET ? tray.flatMap(x => targetsFor(x.file).map(t => [x.kind, t])) : [];
+  const pairs = on ? [...jobs.flatMap(usesOf), ...(PRESET ? tray.map(x => [x.kind, PRESET]) : [])]
     : PRESET ? (ONE_KIND[tool] ? [ONE_KIND[tool]] : Object.keys(KINDS)).map(k => [k, PRESET]) : [];
-  let any = false;
-  document.querySelectorAll('#options [data-opt]').forEach(el => { const use = pairs.some(([k, t]) => OPT_USE[el.dataset.opt](k, t)); el.hidden = !use; any = any || use; });
+  let any = false, later = false;
+  document.querySelectorAll('#options [data-opt]').forEach(el => {
+    const f = OPT_USE[el.dataset.opt], first = DECIDES[el.dataset.opt], use = pairs.some(([k, t]) => f(k, t)) || !!(first && first() && could.some(([k, t]) => f(k, t)));
+    el.hidden = !use; any = any || use; later = later || (!use && could.some(([k, t]) => f(k, t)));
+  });
   $('optPre').hidden = on || !any;
-  const none = !any && $('optAskWrap').hidden; MAIN.classList.toggle('no-opts', none); $('optToggle').hidden = none;
+  $('optLater').hidden = !later || pairs.length > 0;
+  const bare = !any && $('optAskWrap').hidden; // nothing to set yet
+  MAIN.classList.toggle('no-opts', bare && $('optLater').hidden); $('optToggle').hidden = bare;
 }
 for (const id of ['optToggle', 'optPre']) $(id).onclick = () => { const o = $('options'), open = o.hidden; o.hidden = !open; $(id).setAttribute('aria-expanded', String(open)); if (open) o.scrollIntoView({ block: 'nearest' }); };
 // A setting changed after the files were made: offer to make them again with it
@@ -3405,7 +3475,7 @@ function ringTip(t) {
   const el = $('ringTip'); if (!el) return;
   let last = null; try { last = localStorage.getItem(LAST_T); } catch (e) {}
   const key = t && 'rd.' + t;
-  el.textContent = t ? (T(key) !== key ? T(key) : T('rd.format', { t: label(t) }))
+  el.textContent = t ? (T(key) !== key ? T(key) : T('rd.format', { t: NICE[t] || label(t) }))
     : last && ringState && ringState.targets.includes(last) ? T('rd.last', { t: label(last) }) : T('rd.pick');
 }
 function placeRing(x, y) {
@@ -3499,7 +3569,7 @@ async function filesFromFolders(entries) {
 }
 
 // ---------- picking files ----------
-for (const id of ['pick', 'pick2', 'addMore']) $(id).onclick = () => $('fileInput').click();
+for (const id of ['pick', 'addMore']) $(id).onclick = () => $('fileInput').click();
 $('fileInput').accept = Object.values(KINDS).flatMap(k => k.exts.map(e => '.' + e)).join(',');
 $('fileInput').onchange = e => {
   const added = addFiles([...e.target.files]); e.target.value = '';

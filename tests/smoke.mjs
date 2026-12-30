@@ -46,6 +46,11 @@ const OLD = await makePdf([['Service agreement', 'The price is 12.000 kr. per mo
 const NEW = await makePdf([['Service agreement', 'The price is 14.500 kr. per month.', 'Payment is due within 30 days.', 'A new clause about support.'], ['Page two', 'Nothing changes here.']]);
 const file = (name, buffer) => ({ name, mimeType: 'application/pdf', buffer });
 
+// A short PDF opens in the editor on its first page; the tools for whole pages are in the overview, one button away.
+const allPages = async p => { await p.waitForSelector('#edBack', { timeout: 30000 }); await p.click('#edBack'); await p.waitForSelector('#edReverse'); };
+
+import { FAMILIES, vary, checkQuote } from './quotes.mjs';
+
 // ---------- runner ----------
 const results = [];
 async function test(name, fn) {
@@ -374,7 +379,7 @@ await test('the PDF editor is fetched only when needed, and still opens from the
   await p.waitForTimeout(1500); assert(!got.length, 'editor loaded on the home page: ' + got.join(', '));
   const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); d.addPage([595, 842]).drawText('Hello', { x: 60, y: 780, size: 20, font: f });
   await p.setInputFiles('#fileInput', file('hello.pdf', Buffer.from(await d.save()))); await p.click('#targetRow .tgt:has-text("Edit")');
-  await p.waitForSelector('.ed-card', { timeout: 20000 }); assert(got.length === 2, 'editor files fetched: ' + got.length);
+  await p.waitForSelector('#edEditText', { timeout: 20000 }); assert(got.length === 2, 'editor files fetched: ' + got.length);
   await done(p);
 });
 
@@ -722,7 +727,7 @@ await test('a finished PDF shows a page preview and can go straight on to the ne
 await test('unsaved work in the editor survives a reload and can be discarded', async () => {
   const p = await page('/edit-pdf/');
   await p.setInputFiles('#fileInput', file('agreement.pdf', OLD));
-  await p.waitForSelector('#edReverse', { timeout: 30000 });
+  await allPages(p);
   await p.click('#edReverse');
   await p.waitForTimeout(1600);
   await p.reload();
@@ -740,7 +745,7 @@ await test('unsaved work in the editor survives a reload and can be discarded', 
 await test('unsaved work is kept as plain bytes (Safari\'s private windows refuse files), and a copy kept by an earlier version still opens', async () => {
   const p = await page('/edit-pdf/');
   await p.setInputFiles('#fileInput', file('agreement.pdf', OLD));
-  await p.waitForSelector('#edReverse', { timeout: 30000 });
+  await allPages(p);
   await p.click('#edReverse');
   await p.waitForTimeout(1600);
   // what is kept, and (outside WebKit, which runs here like a private window) put it back the way the earlier version kept it: as File objects
@@ -829,7 +834,7 @@ await test('a PDF opened from Windows shows straight away, and the editor can sa
   assert(/Service agreement/.test(await p.innerText('#viewer .vw-page')), 'text layer has no text');
   assert(/2/.test(await p.innerText('#vwInfo')), 'page count: ' + await p.innerText('#vwInfo'));
   await p.click('#vwEdit');
-  await p.waitForSelector('#edSave', { timeout: 30000 });
+  await allPages(p);
   await p.click('#edReverse');
   await p.click('#edSave');
   await p.waitForSelector('dialog[open] input[value="over"]');
@@ -968,38 +973,40 @@ await test('Add % to prices as dækningsgrad: 8 % DG divides each price by 0.92,
   await done(p);
 });
 
-await test('Add % to prices: you can correct what was read (a fee, an unnamed VAT), and it is remembered for the supplier', async () => {
+await test('Add % to prices: you can correct what was read (a fee, a VAT amount at a rate of its own), and it is remembered for the supplier', async () => {
   const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
   const put = (x, y, str, right) => pg.drawText(str, { x: right ? x - f.widthOfTextAtSize(str, 10) : x, y, size: 10, font: f });
   put(40, 800, 'Leverandor Eksempel ApS  CVR 11223344'); put(40, 786, 'ordre@leverandor-eksempel.invalid');
   [[700, 'Lægte 45x95', '10', '50,00', '500,00'], [680, 'Skruer', '2', '100,00', '200,00']].forEach(([y, n, q, u, t]) => { put(40, y, n); put(300, y, q, 1); put(420, y, u, 1); put(540, y, t, 1); });
   put(40, 660, 'Fragt'); put(540, 660, '100,00', 1);
   put(380, 620, 'Subtotal'); put(540, 620, '800,00', 1);
-  put(380, 605, 'Merværdiafgift'); put(540, 605, '200,00', 1);
-  put(380, 590, 'At betale'); put(540, 590, '1.000,00', 1);
+  put(380, 605, 'Afgifter'); put(540, 605, '187,00', 1); // not a known VAT rate of anything on the page
+  put(380, 590, 'At betale'); put(540, 590, '987,00', 1);
   const buf = Buffer.from(await d.save());
   const p = await page('/da/rediger-pdf/');
   await p.setInputFiles('#fileInput', file('ordre.pdf', buf));
   await p.waitForSelector('#edMarkup', { timeout: 30000 }); await p.click('#edMarkup');
   await p.waitForSelector('.mk-review[open] .mk-tok', { timeout: 30000 });
-  assert(/passede ikke/.test(await p.innerText('.mk-rv-side')), 'the unnamed VAT should not fit yet: ' + await p.innerText('.mk-rv-side'));
+  // as read: three lines, a subtotal, "Afgifter" as an amount that is added and stays, and the total of it all
+  assert(/3 linjer/.test(await p.innerText('.mk-rv-side')) && !/passede ikke/.test(await p.innerText('.mk-rv-side')), 'as first read: ' + await p.innerText('.mk-rv-side'));
   await p.click('#mkRvNo');
   await p.click('.mk-tok[title^="100,00: Linjebeløb"]'); await p.click('.mk-rv-menu [data-r="fee"]');
-  await p.click('.mk-tok[title^="200,00: Ikke brugt"]'); await p.click('.mk-rv-menu [data-r="vat"]');
+  await p.click('.mk-tok[title^="187,00: Gebyr"]'); await p.click('.mk-rv-menu [data-r="vat"]');
   assert(/Gebyr, ingen procent/.test(await p.innerText('.mk-rv-mine')), 'corrections: ' + await p.innerText('.mk-rv-mine'));
   await p.click('#mkRvDone');
   await p.waitForSelector('.mk-dialog[open]'); await p.check('input[name="mkBasis"][value="markup"]');
   assert(/2 rettet af dig/.test(await p.innerText('.mk-dialog h2')), 'badge');
   await p.fill('#mkAll', '10');
-  // lines 700 + 10 % = 770, fee 100 stays: subtotal 870, VAT (25 %) 217,50, total 1.087,50
+  // lines 700 + 10 % = 770, fee 100 stays: subtotal 870. The amount pointed out as VAT keeps its share of the
+  // subtotal (187 of 800): 203,36, and the total is 1.073,36
   const sums = await p.innerText('#mkSums');
-  assert(/870,00/.test(sums) && /217,50/.test(sums) && /1\.087,50/.test(sums), 'sums: ' + sums);
+  assert(/870,00/.test(sums) && /203,36/.test(sums) && /1\.073,36/.test(sums), 'sums: ' + sums);
   assert(await p.isChecked('#mkKeep'), 'remember is not ticked');
   await p.click('.mk-dialog [value="ok"]');
   await p.waitForSelector('.ed-edit', { timeout: 15000 });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]);
   const txt = (await pdfText(await readFile(await dl.path()))).replace(/\s+/g, ' ');
-  for (const v of ['550,00', '220,00', '100,00', '870,00', '217,50', '1.087,50']) assert(txt.includes(v), `missing ${v}: ` + txt.slice(0, 400));
+  for (const v of ['550,00', '220,00', '100,00', '870,00', '203,36', '1.073,36']) assert(txt.includes(v), `missing ${v}: ` + txt.slice(0, 400));
   // the next document from the same supplier is read with the corrections
   await p.goto(BASE + '/da/rediger-pdf/');
   await p.setInputFiles('#fileInput', file('ordre2.pdf', buf));
@@ -1008,6 +1015,29 @@ await test('Add % to prices: you can correct what was read (a fee, an unnamed VA
   assert(/2 rettelser fra sidst/.test(await p.innerText('.mk-rv-note')), 'note: ' + await p.innerText('.mk-rv-note'));
   assert(await p.$('.mk-tok.r-fee') && await p.$('.mk-tok.r-vat'), 'remembered roles not used');
   await done(p);
+});
+
+await test('Add % to prices on every kind of supplier document in tests/quotes.mjs: each number in the saved PDF is what it must be', async () => {
+  // Freight and fees between the lines and the VAT, sums in a footer across the page, amounts without a mark between the
+  // thousands, discounts in per cent, prices per 100, German and English papers, lines without VAT, two pages …
+  // Every layout gets 8 % on each line, and every second one also one of the other ways: contribution margin,
+  // a percentage of its own on each line, or the percentage as a line of its own.
+  //   PRICES=10 npm test   also runs every layout with ten sets of random amounts (ONLY="supplier document" for this test alone)
+  const sets = +(process.env.PRICES || 0), wrong = [];
+  const ways = [{ pct: 8, basis: 'markup' }, { pct: 12.5, basis: 'dg' }, { pct: 10, basis: 'markup', mixed: true }, { pct: 8, basis: 'markup', asLine: true }];
+  let docs = 0;
+  for (const [i, [name, written]] of Object.entries(FAMILIES).entries()) for (let k = 0; k <= sets; k++) {
+    const spec = k ? vary(written, k * 7919 + name.length) : written;
+    for (const way of k ? [ways[(i + k) % 4]] : i % 2 ? [ways[0]] : [ways[0], ways[1 + (i / 2) % 3]]) {
+      const plan = { ...way, each: way.mixed ? spec.lines.map((l, j) => [10, 12.5, 0, -5, 3, 20, 7.5][(j + k) % 7]) : null };
+      const p = await page('/da/rediger-pdf/'); let r;
+      try { r = await checkQuote(p, spec, plan); } catch (e) { r = { bad: ['did not get through: ' + e.message.split('\n')[0]], read: '' }; }
+      docs++;
+      if (r.bad.length || p.errors.length) wrong.push(`${name}${k ? ' #' + k : ''} (${way.pct} % ${way.basis}${way.mixed ? ', a % per line' : way.asLine ? ', as a line' : ''}): ${[...r.bad, ...p.errors].slice(0, 3).join(' ; ')}  [read as: ${r.read}]`);
+      await p.context().close();
+    }
+  }
+  assert(!wrong.length, `${wrong.length} of ${docs} documents came out wrong:\n         ` + wrong.slice(0, 8).join('\n         '));
 });
 
 await test('Publisher to PDF: a .pub file becomes a PDF with its pages and searchable text', async () => {
@@ -1102,7 +1132,8 @@ await test('Add % to prices understands order confirmations: discount rows, 3-de
     await done(p); return txt;
   };
   let txt = await run(blockDoc, [8]);
-  for (const v of ['190,51', '88.628,30', '-28.361,05', '-12.505,45', '-5.731,41', '90,34', '42.030,39', '465,216', '-32,00']) assert(txt.includes(v), `block: missing ${v}`);
+  // 32 % of 88.628,30 is 28.361,06; 20,75 % of what is left 12.505,45; 12 % of what is left then 5.731,41; net 42.030,38, per m² 90,35
+  for (const v of ['190,51', '88.628,30', '-28.361,06', '-12.505,45', '-5.731,41', '90,35', '42.030,38', '465,216', '-32,00']) assert(txt.includes(v), `block: missing ${v}: ` + txt.slice(0, 400));
   assert(!txt.includes('38.917,43'), 'block: old net still there');
   txt = await run(vatDoc, [8, 0]);
   for (const v of ['11,867', '12.816,36', '1.080', '1.130,22', '13.946,58', '3.486,65', '17.433,23']) assert(txt.includes(v), `VAT doc: missing ${v}: ` + txt.slice(0, 300));
@@ -1175,6 +1206,68 @@ await test('the working screen: files open it, the side menu changes the tool in
   await p.waitForFunction(() => /4 sider/.test(document.querySelector('.row.done .meta').innerText), null, { timeout: 20000 });
   await p.click('#clearOut');
   assert(await p.isVisible('.hero') && !(await p.isVisible('#work')), 'the page did not come back');
+  await done(p);
+});
+
+await test('one file on the working screen: two sets of choices with plain names, the likely one marked, its first page shown, and settings that wait for a choice', async () => {
+  const p = await page('/da/');
+  await p.setInputFiles('#fileInput', file('a.pdf', OLD));
+  await p.waitForSelector('html.working #targetRow .tgt');
+  const sets = () => p.evaluate(() => [...document.querySelectorAll('#targetRow .target-set')].map(s => s.querySelector('.targets-label').textContent + ': ' + [...s.querySelectorAll('.tgt')].map(b => b.textContent).join(', ')));
+  let got = await sets();
+  assert(got.length === 2 && /^Ret: Redigér, /.test(got[0]) && /^Lav om til: .*Word, Excel/.test(got[1]) && !/DOCX|XLSX/.test(got.join()), 'the two sets: ' + got.join(' | '));
+  assert(await p.locator('#targetRow .tgt.likely').count() === 1 && await p.innerText('#targetRow .tgt.likely') === 'Redigér', 'the likely choice for a PDF is not Redigér');
+  // the top of its first page, and the number of pages beside its name; the list is not drawn again for it (a button in it keeps the focus)
+  await p.focus('#targetRow .tgt.likely');
+  await p.waitForFunction(() => { const i = document.querySelector('#peek:not([hidden]) img'); return i && i.complete && i.naturalWidth > 300; }, null, { timeout: 20000 });
+  assert(/2 sider/.test(await p.innerText('#tray .sz')), 'pages beside the name: ' + await p.innerText('#tray .sz'));
+  assert(await p.evaluate(() => document.activeElement.classList.contains('likely')), 'the focus was lost when the picture came');
+  // no setting is shown before its format is chosen, and one line says so
+  const state = () => p.evaluate(() => ({ opts: [...document.querySelectorAll('#options [data-opt]')].filter(o => !o.hidden).map(o => o.dataset.opt).join(), later: !document.querySelector('#optLater').hidden, peek: !!document.querySelector('#peek').offsetParent }));
+  let st = await state(); assert(st.opts === '' && st.later && st.peek, 'before a choice: ' + JSON.stringify(st));
+  await p.click('#targetRow .tgt:text-is("JPG")'); await p.waitForSelector('.row.done', { timeout: 60000 });
+  st = await state(); assert(st.opts === 'quality,size' && !st.later && !st.peek, 'after choosing JPG: ' + JSON.stringify(st));
+  await p.click('#clearOut'); await p.waitForSelector('html:not(.working)');
+  // several files: merging is the likely choice; a CSV is most likely on its way to Excel
+  await p.setInputFiles('#fileInput', [file('a.pdf', OLD), file('b.pdf', NEW)]);
+  await p.waitForSelector('#targetRow .tgt.likely');
+  assert(await p.innerText('#targetRow .tgt.likely') === 'Saml' && !(await p.evaluate(() => !!document.querySelector('#peek').offsetParent)), 'two PDFs: ' + await p.innerText('#targetRow .tgt.likely'));
+  got = await sets(); assert(/^Konvertér alle til: /.test(got[1]), 'label for several files: ' + got[1]);
+  await p.click('#clearOut'); await p.waitForSelector('html:not(.working)');
+  await p.setInputFiles('#fileInput', { name: 'tal.csv', mimeType: 'text/csv', buffer: Buffer.from('a;b\n1;2\n') });
+  await p.waitForSelector('#targetRow .tgt.likely');
+  got = await sets(); assert(got.length === 1 && await p.innerText('#targetRow .tgt.likely') === 'Excel', 'a CSV: ' + got.join(' | ') + ' / ' + await p.innerText('#targetRow .tgt.likely'));
+  await done(p);
+});
+
+await test('the editor opens a short PDF on its first page with the text tools first; a longer one, and the tools for whole pages, start in the overview', async () => {
+  let p = await page('/edit-pdf/');
+  await p.setInputFiles('#fileInput', file('agreement.pdf', OLD)); // two pages
+  await p.waitForSelector('#edEditText', { timeout: 30000 });
+  assert(!(await p.locator('#edReverse').count()), 'the overview is shown as well');
+  const ids = await p.evaluate(() => [...document.querySelectorAll('#edTools [id]')].map(e => e.id)), at = id => ids.indexOf(id);
+  assert(at('edEditText') > 0 && at('edEditText') < at('edSign') && at('edSign') < at('edMark') && at('edMark') < at('edFind') && at('edFind') < at('edMarkup'), 'order of the tools: ' + ids.join(' '));
+  await allPages(p); assert(await p.locator('.ed-thumb').count() === 2, 'the overview does not hold the two pages');
+  await p.click('#edCancel'); await done(p);
+  p = await page('/edit-pdf/');
+  await p.setInputFiles('#fileInput', file('long.pdf', await makePdf([['One'], ['Two'], ['Three'], ['Four']])));
+  await p.waitForSelector('#edReverse', { timeout: 30000 }); assert(!(await p.locator('#edEditText').count()), 'four pages opened on a page');
+  await p.click('#edCancel'); await done(p);
+  p = await page('/delete-pdf-pages/');
+  await p.setInputFiles('#fileInput', file('agreement.pdf', OLD));
+  await p.waitForSelector('#edReverse', { timeout: 30000 }); assert(!(await p.locator('#edEditText').count()), 'the page tool opened on a page');
+  await p.click('#edCancel'); await done(p);
+});
+
+await test('the tabs over the quote on a phone: an arrow at the edge while more wait, none at the end, and a chosen tab comes into view', async () => {
+  const p = await page('/da/', { viewport: { width: 390, height: 780 } });
+  const st = () => p.evaluate(() => { const a = document.querySelector('.demo-acts'), last = a.querySelector('label:last-of-type').getBoundingClientRect(), box = a.getBoundingClientRect(); return { more: a.classList.contains('more'), arrow: getComputedStyle(a, '::after').color !== 'rgba(0, 0, 0, 0)', left: Math.round(a.scrollLeft), lastIn: last.right <= box.right + 1 }; });
+  let s = await st(); assert(s.more && s.arrow && !s.lastIn && s.left === 0, 'at the start: ' + JSON.stringify(s));
+  await p.evaluate(() => { const a = document.querySelector('.demo-acts'); a.scrollLeft = a.scrollWidth; }); await p.waitForTimeout(300);
+  s = await st(); assert(!s.more && !s.arrow && s.lastIn && s.left > 100, 'at the end: ' + JSON.stringify(s));
+  await p.evaluate(() => { document.querySelector('.demo-acts').scrollLeft = 0; }); await p.waitForTimeout(200);
+  await p.evaluate(() => document.querySelectorAll('.demo-acts input')[3].click());
+  await p.waitForFunction(() => { const a = document.querySelector('.demo-acts'), r = a.querySelectorAll('label')[3].getBoundingClientRect(), b = a.getBoundingClientRect(); return r.left >= b.left && r.right <= b.right - 44; }, null, { timeout: 5000 });
   await done(p);
 });
 
@@ -1265,7 +1358,7 @@ await test('Excel to JSON writes a date as the day it is, and Word to Markdown k
   let p = await page('/'); await p.setInputFiles('#fileInput', { name: 'd.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XL.write(wb, { type: 'buffer', bookType: 'xlsx' }) });
   await p.click('#targetRow .tgt:text-is("JSON")'); const j = JSON.parse((await saveFirst(p)).buf.toString()); assert(j[0].Dag === '2026-10-01', 'date: ' + j[0].Dag); await done(p);
   p = await page('/'); await p.setInputFiles('#fileInput', { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Title</h1><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table><script>document.title="x"</script>') });
-  await p.click('#targetRow .tgt:text-is("MD")'); const md = (await saveFirst(p)).buf.toString(); assert(/^# Title/m.test(md) && /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|/.test(md) && !/document/.test(md), 'markdown: ' + md); await done(p);
+  await p.click('#targetRow .tgt:text-is("Markdown")'); const md = (await saveFirst(p)).buf.toString(); assert(/^# Title/m.test(md) && /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|/.test(md) && !/document/.test(md), 'markdown: ' + md); await done(p);
 });
 
 await test('a flattened form is a clean file, and edited details leave no old copy behind', async () => {
@@ -1305,7 +1398,7 @@ await test('on a turned page, header, page number, added text and a signature al
 await test('a corrected line in a letter stays at the left margin, and text typed with a backslash makes a working Wi-Fi code', async () => {
   const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica), pg = d.addPage([595, 842]);
   ['This first line of the letter runs all the way from the left margin to the right one, as most do.', 'So does the second line of the same paragraph, which is just as long as the first one was here.', 'And the third line of the paragraph is again a full line of text between the same two margins.'].forEach((t, i) => pg.drawText(t, { x: 72, y: 700 - i * 16, size: 10.6, font: f }));
-  let p = await page('/edit-pdf/'); await p.setInputFiles('#fileInput', file('letter.pdf', Buffer.from(await d.save()))); await p.waitForSelector('.ed-thumb img'); await p.click('.ed-thumb'); await p.waitForSelector('#edEditText'); await p.waitForTimeout(600);
+  let p = await page('/edit-pdf/'); await p.setInputFiles('#fileInput', file('letter.pdf', Buffer.from(await d.save()))); await p.waitForSelector('#edEditText', { timeout: 30000 }); await p.waitForTimeout(600);
   await p.click('#edEditText'); await p.waitForSelector('.ed-run'); await p.locator('.ed-run').nth(1).click(); await p.locator('.ed-edit').fill('Short now.'); await p.keyboard.press('Enter');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#edSave')]), it = (await pdfItems(await readFile(await dl.path()))).find(i => i.str.includes('Short now'));
   assert(it && Math.abs(it.transform[4] - 72) < 1.5, 'the short line starts at x = ' + (it && it.transform[4])); await done(p);
