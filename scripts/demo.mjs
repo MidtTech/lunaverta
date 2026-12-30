@@ -1,5 +1,6 @@
 // The made-up quote on the front page that visitors can try things on. No script: the choices are radio
 // buttons, and the style sheet shows what each one does. The figures are worked out here, so they always add up.
+// On a phone the quote is folded away under a button with its heading, so the tools come into view sooner.
 import { TOOLS } from './site-content.mjs';
 
 const DK = [89, 189.5, 169, 349], EU = [12.4, 26.5, 23.9, 48.75], QTY = [24, 10, 4, 8], CODES = ['101-204', '202-118', '303-410', '404-077'];
@@ -59,6 +60,8 @@ export function demoSection(lang, path) {
     // the three sums: a long word ("Zwischensumme") runs out to the left over the empty cells beside it, as it does in a spreadsheet
     ...[[6, esc(q.sub), a.sub, ''], [7, `${esc(q.tax)} ${pct}`, a.tax, ''], [8, esc(q.tot), a.total, 'sum']].map(([n, label, v, cls]) => `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${n}</th><td></td><td></td><td></td><td class="lb"><span>${label}</span></td><td class="n">${num(v)}</td></tr>`)];
   return `<section class="demo" aria-labelledby="h-demo">
+      <button type="button" class="demo-open" aria-expanded="false" aria-controls="demo-body">${esc(say.h)}</button>
+      <div class="demo-body" id="demo-body">
       <fieldset class="demo-acts"><legend id="h-demo" class="sr-only">${esc(say.h)}</legend>${ACTS.map(([k], i) => `<label><input type="radio" name="demo" value="${k}"${i ? '' : ' checked'}><span>${esc(say[k][0])}</span></label>`).join('')}</fieldset>
       <div class="demo-say">${ACTS.map(([k, id]) => `<p data-on="${k}">${esc(say[k][1])} <a href="${path(lang, TOOLS.find(t => t.id === id).slug[lang])}">${esc(tool(id).name)}</a></p>`).join('')}</div>
       <div class="q" data-nosnippet>
@@ -70,5 +73,6 @@ export function demoSection(lang, path) {
         <div class="q-foot"><div><p class="q-h">${esc(q.pay)}</p><p>${esc(q.terms)}</p></div><div class="q-sign"><svg viewBox="0 0 190 56" aria-hidden="true"><path d="M10 40c8-14 18-32 22-30 5 3-12 30-8 32 5 2 12-18 18-18 5 0-3 14 2 14 6 0 9-15 14-14 4 1-2 13 3 13 7 0 10-24 18-30 6-4 8 2 3 9-6 9-15 17-13 21 3 5 17-13 23-13 4 0 0 9 4 9 6 0 9-10 14-9 4 1 0 8 5 8 9 0 21-9 32-12"/></svg><p><span class="no">${esc(q.sign)}</span><span class="yes">${esc(q.signed)}</span></p></div></div>
       </div>
       <div class="q-xls" data-nosnippet><table><thead><tr><th></th>${['A', 'B', 'C', 'D', 'E'].map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${sheet.join('')}</tbody></table></div>
+      </div>
     </section>`;
 }
