@@ -15,8 +15,8 @@ for (const L of ['sv', 'no', 'de', 'es', 'fr']) { const x = (await import(`./lan
 
 const ROOT = new URL('../docs/', import.meta.url).pathname;
 const ctx = { window: {} };
-vm.runInNewContext(readFileSync(ROOT + 'assets/strings.js', 'utf8'), ctx);
-for (const L of ['sv', 'no', 'de', 'es', 'fr']) vm.runInNewContext(readFileSync(ROOT + `assets/strings-${L}.js`, 'utf8'), ctx);
+vm.runInNewContext(readFileSync(ROOT + 'assets/strings.js', 'utf8'), ctx); // English
+for (const L of ['da', 'sv', 'no', 'de', 'es', 'fr']) vm.runInNewContext(readFileSync(ROOT + `assets/strings-${L}.js`, 'utf8'), ctx);
 const STR = ctx.window.LV_STR, t = (L, k) => STR[L][k] ?? STR.en[k];
 const LANGS = ['en', 'da', 'sv', 'no', 'de', 'es', 'fr'];
 const GUIDE_WORD = { en: 'Guide', da: 'Vejledning', sv: 'Guide', no: 'Veiledning', de: 'Anleitung', es: 'Guía', fr: 'Guide' };

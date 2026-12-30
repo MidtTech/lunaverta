@@ -213,7 +213,6 @@ async function readPage(doc, page) {
   const res = page.node.Resources();
   const fontDict = res && res.lookup(N('Font'));
   const fonts = {};
-  const stdFonts = {};
   const getFont = async nm => {
     if (nm in fonts) return fonts[nm];
     let f = null;
@@ -495,7 +494,7 @@ function measure(f, fallback, text, size) {
 // Draw one line at (x, y): runs the font can draw are written with it; spaces it lacks become gaps;
 // other letters are drawn with the fallback font.
 function writeLine(doc, page, f, fallback, text, x, y, size, color) {
-  const P = window.PDFLib, N = k => P.PDFName.of(k);
+  const P = window.PDFLib;
   if (!page.__lvFonts) page.__lvFonts = new Map();
   let key = page.__lvFonts.get(f);
   if (!key) {

@@ -65,11 +65,13 @@ LunaVerta is a folder of static files. To run it on your own server or intranet,
 docs/                 the website (GitHub Pages). The pages, sitemap and .min files in it
                       are made by the build and are not kept in git
   assets/app.js       converters and the main interface
-  assets/editor.js    the PDF editor, Remove sensitive and Add % to prices
+  assets/editor.js    the PDF editor and Remove sensitive
+  assets/pdf-prices.js  Add % to prices (part of the editor, fetched when it is first opened)
   assets/pdf-text.js  reads and rewrites the text in a PDF page's own drawing commands
   assets/viewer.js    the PDF reader the installed app opens files in
   assets/pdf-excel.js PDF to Excel: finds the rows and columns, and the window to adjust them
-  assets/strings*.js  interface texts, one file per language
+  assets/strings*.js  interface texts, one file per language (strings.js is English);
+                      a page loads its own language only
 src/template.html     the page template
 src/static/           hand-written pages (privacy, licenses, 404) and the service worker
 .github/workflows/    builds and publishes the site on every push to main
@@ -92,8 +94,11 @@ tests/quotes.mjs      supplier quotes in 35 layouts, each with its sums worked o
 
 ```
 npx playwright install chromium   # once
+npm run lint
 npm test
 ```
+
+`npm run lint` is a static check of the site's code, the build scripts and the tests (ESLint, `eslint.config.mjs`): a name that is used but never defined, a variable that is left over, a key written twice. It says nothing about style.
 
 `tests/smoke.mjs` serves `docs/` and drives a real browser through the important paths: every page loads, conversions produce valid files, redaction really deletes text, OCR reads each language, signatures land on every page, price markup adds up, every language has every text, and the site fits a phone. Run only some of them with `ONLY=<words from a test name> npm test`. `BROWSER=webkit npm test` or `BROWSER=firefox npm test` runs them in another engine.
 

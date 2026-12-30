@@ -1,5 +1,5 @@
-# Tests every pull request. On every push to main: tests, builds the site and publishes it to GitHub Pages.
-# Nothing is published if a test fails.
+# Checks and tests every pull request. On every push to main: checks, tests, builds the site and publishes it to GitHub Pages.
+# Nothing is published if the check or a test fails.
 # The pages in docs/ are made here and the libraries copied from npm (npm run build), so an updated
 # version in package-lock.json is what gets published.
 # The deploy may wait 30 minutes (GitHub's automatic deploy gives up after 10), and
@@ -24,6 +24,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run lint # a name that is never defined, a variable left over: found before any test runs
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm test

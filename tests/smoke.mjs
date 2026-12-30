@@ -63,7 +63,7 @@ const assert = (c, msg) => { if (!c) throw new Error(msg); };
 
 const browser = await engine.launch();
 async function page(path, opts = {}) {
-  const ctx = await browser.newContext({ acceptDownloads: true, viewport: opts.viewport || { width: 1280, height: 900 }, locale: 'en-GB' });
+  const ctx = await browser.newContext({ acceptDownloads: true, viewport: opts.viewport || { width: 1280, height: 900 }, locale: 'en-GB', ...(opts.serviceWorkers ? { serviceWorkers: opts.serviceWorkers } : {}) });
   // skip the first-visit niceties and use plain downloads instead of the Save as window
   // (OCR_LANG=dan npm test forces one OCR language, to check that the OCR tests would catch a wrong one)
   await ctx.addInitScript(force => { try { localStorage.setItem('lunaverta-ask-where', '0'); localStorage.setItem('lunaverta-welcome', '1'); localStorage.setItem('lunaverta-prep-seen', '1'); localStorage.setItem('lunaverta-tour', '1'); if (force) localStorage.setItem('lunaverta-opts', JSON.stringify({ optOcr: force })); } catch (e) {} }, process.env.OCR_LANG || '');
@@ -164,6 +164,23 @@ await test('every language has its own texts and a menu with all languages', asy
     assert(await p.locator('.lang-menu a').count() === 7, `${L}: language menu should have 7 languages`);
     assert(await p.evaluate(l => !!(window.LV_STR && window.LV_STR[l]), L), `${L}: texts not loaded`);
   }
+  await done(p);
+});
+
+await test('a page fetches the texts of its own language only', async () => {
+  for (const [path, want] of [['/', 'en'], ['/da/', 'da'], ['/de/', 'de'], ['/edit-pdf/', 'en'], ['/da/rediger-pdf/', 'da'], ['/da/guide/', 'da'], ['/fr/', 'fr']]) {
+    const p = await page('/'); const got = []; p.on('request', r => { const m = /assets\/strings(?:-([a-z]{2}))?(?:\.min)?\.js/.exec(r.url()); if (m) got.push(m[1] || 'en'); });
+    await p.goto(BASE + path); await p.waitForTimeout(300);
+    assert(got.sort().join() === want, `${path} fetched the texts of: ${got.join()}`);
+    assert((await p.evaluate(() => Object.keys(window.LV_STR).sort().join())) === want, `${path} holds: ` + await p.evaluate(() => Object.keys(window.LV_STR).join()));
+    // nothing on the page is left as a key or in the wrong language
+    const word = { en: 'Choose files', da: 'Vælg filer', de: 'Dateien wählen', fr: 'Choisir des fichiers' }[want];
+    if (await p.locator('#btnChoose').count()) assert((await p.locator('#btnChoose').innerText()).trim() === word, `${path}: choose button says ` + await p.locator('#btnChoose').innerText());
+    await done(p);
+  }
+  // privacy changes language in place, so it holds them all
+  const p = await page('/privacy.html');
+  assert((await p.evaluate(() => Object.keys(window.LV_STR).length)) === 7, 'privacy.html should hold all seven languages');
   await done(p);
 });
 
@@ -383,6 +400,18 @@ await test('the PDF editor is fetched only when needed, and still opens from the
   await done(p);
 });
 
+await test('Add % to prices is a file of its own: fetched when the tool is opened, not when a PDF is just corrected', async () => {
+  const p = await page('/da/rediger-pdf/'); const got = []; p.on('request', r => { if (/assets\/pdf-prices(\.min)?\.js/.test(r.url())) got.push(r.url()); });
+  await p.setInputFiles('#fileInput', join(ROOT, 'samples', 'tilbud.pdf'));
+  await p.waitForSelector('#edEditText', { timeout: 30000 }); await p.waitForTimeout(600);
+  // an ordinary correction of a line of text does not need it
+  await p.click('#edEditText'); await p.waitForSelector('.ed-run'); await p.locator('.ed-run').first().click(); await p.locator('.ed-edit').fill('Nordlys Byg'); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
+  assert(!got.length, 'fetched before the tool was opened: ' + got.join(', '));
+  await p.click('#edMarkup'); await p.waitForSelector('.mk-review #mkRvYes', { timeout: 30000 });
+  assert(got.length === 1, 'fetched ' + got.length + ' times');
+  await done(p);
+});
+
 await test('an error offers a report to copy or email, and sends nothing by itself', async () => {
   const p = await page('/'); const out = []; p.on('request', r => { if (!r.url().startsWith(BASE)) out.push(r.url()); });
   await p.evaluate(() => setTimeout(() => { throw new Error('Smoke test error'); }, 0)); await p.waitForSelector('#errPill.show');
@@ -533,7 +562,10 @@ await test('PDF to Excel reads a scanned table that lies a little crooked', asyn
 });
 
 await test('a browser too old for the PDF reader gets a clear message', async () => {
-  const p = await page('/pdf-to-text/');
+  // Without the page's offline helper: once it has taken over (a few hundred ms after the page opens), it fetches the
+  // library itself, and in Safari's engine the test cannot replace a file fetched that way. The test then got the real
+  // library and passed or failed by how fast the machine was.
+  const p = await page('/pdf-to-text/', { serviceWorkers: 'block' });
   await p.route('**/vendor/pdfjs.min.js*', r => r.fulfill({ contentType: 'text/javascript', body: 'class A { static { ' })); // unreadable code, as it is to an old browser
   await p.setInputFiles('#fileInput', file('a.pdf', OLD));
   await p.waitForSelector('.row.err .msg', { timeout: 20000 });
@@ -1094,7 +1126,7 @@ await test('Add % to prices: a unit price typed in the dialog or corrected after
 await test('every language has every interface text, with the same {placeholders} as English', async () => {
   const { runInNewContext } = await import('node:vm');
   const ctx = { window: {} };
-  for (const f of ['strings', 'strings-sv', 'strings-no', 'strings-de', 'strings-es', 'strings-fr']) runInNewContext(await readFile(join(ROOT, 'assets', f + '.js'), 'utf8'), ctx);
+  for (const f of ['strings', 'strings-da', 'strings-sv', 'strings-no', 'strings-de', 'strings-es', 'strings-fr']) runInNewContext(await readFile(join(ROOT, 'assets', f + '.js'), 'utf8'), ctx);
   const S = ctx.window.LV_STR, en = S.en, holes = s => [...String(s).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join();
   const problems = [];
   for (const L of ['da', 'sv', 'no', 'de', 'es', 'fr']) for (const k of Object.keys(en)) {
@@ -1162,6 +1194,8 @@ await test('"Open with LunaVerta" in a Danish browser keeps the PDF (no jump to 
   await p.waitForSelector('#viewer .vw-page canvas', { timeout: 30000 });
   assert(new URL(p.url()).pathname === '/', 'jumped to ' + p.url());
   assert(/Rediger/.test(await p.innerText('#vwTools')), 'viewer not in Danish: ' + await p.innerText('#vwTools'));
+  // "/" holds English only: the Danish texts were fetched for this, and the page itself is in Danish too
+  assert(await p.evaluate(() => !!window.LV_STR.da && document.documentElement.lang === 'da'), 'Danish texts not fetched in place');
   await done(p);
   p = await launch(false);
   await p.waitForURL(/\/da\/$/, { timeout: 5000 });

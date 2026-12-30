@@ -1,7 +1,7 @@
 // Page content for the generated pages (scripts/build-pages.mjs): the front
 // page and one page per tool, in English and Danish (other languages are in
 // scripts/lang/<code>.mjs). Interface texts live in
-// docs/assets/strings.js; this file holds what differs from page to page.
+// docs/assets/strings.js and strings-da.js; this file holds what differs from page to page.
 
 export const SITE = 'https://lunaverta.com';
 
