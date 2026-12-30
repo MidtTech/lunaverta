@@ -63,7 +63,7 @@ const assert = (c, msg) => { if (!c) throw new Error(msg); };
 
 const browser = await engine.launch();
 async function page(path, opts = {}) {
-  const ctx = await browser.newContext({ acceptDownloads: true, viewport: opts.viewport || { width: 1280, height: 900 }, locale: 'en-GB' });
+  const ctx = await browser.newContext({ acceptDownloads: true, viewport: opts.viewport || { width: 1280, height: 900 }, locale: 'en-GB', ...(opts.serviceWorkers ? { serviceWorkers: opts.serviceWorkers } : {}) });
   // skip the first-visit niceties and use plain downloads instead of the Save as window
   // (OCR_LANG=dan npm test forces one OCR language, to check that the OCR tests would catch a wrong one)
   await ctx.addInitScript(force => { try { localStorage.setItem('lunaverta-ask-where', '0'); localStorage.setItem('lunaverta-welcome', '1'); localStorage.setItem('lunaverta-prep-seen', '1'); localStorage.setItem('lunaverta-tour', '1'); if (force) localStorage.setItem('lunaverta-opts', JSON.stringify({ optOcr: force })); } catch (e) {} }, process.env.OCR_LANG || '');
@@ -562,7 +562,10 @@ await test('PDF to Excel reads a scanned table that lies a little crooked', asyn
 });
 
 await test('a browser too old for the PDF reader gets a clear message', async () => {
-  const p = await page('/pdf-to-text/');
+  // Without the page's offline helper: once it has taken over (a few hundred ms after the page opens), it fetches the
+  // library itself, and in Safari's engine the test cannot replace a file fetched that way. The test then got the real
+  // library and passed or failed by how fast the machine was.
+  const p = await page('/pdf-to-text/', { serviceWorkers: 'block' });
   await p.route('**/vendor/pdfjs.min.js*', r => r.fulfill({ contentType: 'text/javascript', body: 'class A { static { ' })); // unreadable code, as it is to an old browser
   await p.setInputFiles('#fileInput', file('a.pdf', OLD));
   await p.waitForSelector('.row.err .msg', { timeout: 20000 });
