@@ -845,7 +845,7 @@ export default {
     ],
     [
      "¿Cómo guardo un correo como archivo?",
-     "En Outlook: arrastra el correo al escritorio o a una carpeta, o elige Archivo y Guardar como. En Gmail: abre el correo, pulsa los tres puntos y descarga el mensaje."
+     "En Outlook: arrastra el correo al escritorio o a una carpeta, o elige Guardar como. En Gmail en un ordenador: abre el correo, pulsa los tres puntos y descarga el mensaje."
     ]
    ]
   },

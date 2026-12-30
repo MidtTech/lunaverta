@@ -845,7 +845,7 @@ export default {
     ],
     [
      "Comment enregistrer un e-mail comme fichier ?",
-     "Dans Outlook : faites glisser l'e-mail sur le bureau ou dans un dossier, ou choisissez Fichier puis Enregistrer sous. Dans Gmail : ouvrez l'e-mail, cliquez sur les trois points et téléchargez le message."
+     "Dans Outlook : faites glisser l'e-mail sur le bureau ou dans un dossier, ou choisissez Enregistrer sous. Dans Gmail sur un ordinateur : ouvrez l'e-mail, cliquez sur les trois points et téléchargez le message."
     ]
    ]
   },
